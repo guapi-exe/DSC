@@ -4638,7 +4638,7 @@ dependencies = [
 
 [[package]]
 name = "t113-desk"
-version = "0.9.1-preview.1"
+version = "0.9.1-preview.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4656,6 +4656,7 @@ dependencies = [
  "rusqlite",
  "rust_decimal",
  "rustls",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -14,7 +14,7 @@ const emptyTotals={requests:0,inputTokens:0,outputTokens:0,cacheReadTokens:0,cac
 const warning='浏览器演示无法读取电脑上的用量记录。';
 const summary:UsageSummary={...emptyTotals,source:'本机工具',scope:'本机',collectedAt:null,sourceLastEventAt:null,freshness:'unconfigured',period:'',timeZone:'UTC',models:[],daily:[],warnings:[warning]};
 function getUsage():UsageWorkspace{const stored=read('usage',usageConfig);const config={...stored,sources:[...stored.sources,...usageConfig.sources.filter(s=>!stored.sources.some(old=>old.kind===s.kind))]};return {config,summary:{...summary,timeZone:config.timeZone},providers:[],sources:config.sources.map(s=>({id:s.id,status:s.enabled?'stale':'disabled',lastScanAt:null,lastEventAt:null,filesScanned:0,warning:s.enabled?warning:null}))};}
-function getSettings(p:ApplicationPreferences):ApplicationSettingsState{return {preferences:p,autostartActual:false,autostartError:null,windowVisible:true,trayAvailable:false};}
+function getSettings(p:ApplicationPreferences):ApplicationSettingsState{return {preferences:{...defaultApplicationPreferences,...p},autostartActual:false,autostartError:null,windowVisible:true,trayAvailable:false};}
 function assert(condition:unknown,message:string):asserts condition {if(!condition)throw new Error(message);}
 function string(value:unknown,max:number,empty=false){return typeof value==='string'&&value.length<=max&&(empty||value.trim().length>0);}
 function integer(value:unknown,min:number,max:number){return Number.isInteger(value)&&Number(value)>=min&&Number(value)<=max;}

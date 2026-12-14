@@ -1,6 +1,8 @@
+import { useDesktopUpdate } from './desktopUpdate';
+import { Printer3D } from './Printer3D';
 import { useWindowVisible } from './visibility';
 import { lazy, Suspense, useCallback, useMemo, useEffect, useRef, useState } from 'react';
-import { StickyNote, Activity, Timer, Blocks, BookOpen, ChartColumn, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Clock3, Code2, FolderOpen, Grid2X2, Info, LayoutDashboard, LoaderCircle, Monitor, MonitorSmartphone, Network, CircuitBoard, Terminal, Workflow, PanelLeftClose, PanelLeftOpen, Plug, Printer, RefreshCw, Settings, Settings2, ShieldCheck, X } from 'lucide-react';
+import { StickyNote, Activity, Timer, Blocks, BookOpen, ChartColumn, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Clock3, Code2, FolderOpen, Grid2X2, Info, LayoutDashboard, LoaderCircle, Monitor, MonitorSmartphone, Network, CircuitBoard, Terminal, Workflow, PanelLeftClose, PanelLeftOpen, Plug, RefreshCw, Settings, Settings2, ShieldCheck, X } from 'lucide-react';
 import { chooseExportPath, chooseFile, command, desktopRuntime } from './bridge';
 import { BoardView, extensionPage, RegistryContext, useRegistry } from './extensions';
 import { ThemeChoice } from './appearance';
@@ -40,14 +42,14 @@ const pages: Array<{ id: Page; label: string; icon: typeof Monitor; sub: string 
   { id: 'extensions', label: '扩展中心', icon: Blocks, sub: '管理本机页面与设备卡片扩展。' },
   { id: 'overview', label: '我的屏幕', icon: LayoutDashboard, sub: '查看屏幕、运行状态和当前配置。' },
   { id: 'cards', label: '卡片管理', icon: Grid2X2, sub: '启用、排序和配置设备上的卡片。' },
-  { id: 'printers', label: '打印机', icon: Printer, sub: '管理局域网打印机，查看状态与打印任务。' },
+  { id: 'printers', label: '打印机', icon: Printer3D, sub: '管理局域网打印机，查看状态与打印任务。' },
   { id: 'device-status', label: '设备状态', icon: Activity, sub: '查看设备负载、连接状态与硬件信息。' },
   { id:'notes',label:'桌面便签',icon:StickyNote,sub:'记录想法、管理待办，保存在设备上。' },
   { id: 'clock', label: '时钟', icon: Timer, sub: '查看设备时间，使用计时器、秒表与闹钟。' },
   { id: 'screensaver', label: '时钟屏保', icon: Clock3, sub: '闲置时显示低亮时钟，操作后恢复原亮度。' },
   { id: 'dashboard', label: '分析看板', icon: ChartNoAxesCombined, sub: '在本机按来源、模型和时间分析用量，自定义组件与布局。' },
   { id: 'usage', label: 'AI 用量', icon: ChartColumn, sub: '查看输入、输出与缓存构成，以及各工具和模型的使用趋势。' },
-  { id: 'application', label: '应用设置', icon: Settings, sub: '管理本机启动方式、系统托盘与后台数据采集。' },
+  { id: 'application', label: '应用设置', icon: Settings, sub: '管理软件更新、启动方式与后台采集。' },
   { id: 'data', label: '数据接入', icon: Network, sub: '管理 AI 用量来源与兼容数据导入。' },
   { id: 'workshop', label: '卡片编辑器', icon: Code2, sub: '编辑卡片配置与 Lua 源码。' },
   { id: 'settings', label: '设备设置', icon: Settings2, sub: '配置显示方向、卡片布局和设备交互。' },
@@ -61,7 +63,7 @@ const sections: {label:string; tabs:Page[]; icon:typeof Monitor}[] = [
  {label:'AI 用量',tabs:['usage','dashboard','data'],icon:ChartColumn},
  {label:'时钟',tabs:['clock','screensaver'],icon:Clock3},
  {label:'便签',tabs:['notes'],icon:StickyNote},
- {label:'打印机',tabs:['printers'],icon:Printer},
+ {label:'打印机',tabs:['printers'],icon:Printer3D},
  {label:'设备工具',tabs:['device-status','console','firmware'],icon:Terminal},
  {label:'设置',tabs:['settings','application','ai-integration','extensions'],icon:Settings},
 ];
@@ -81,6 +83,7 @@ function mergeState(previous: AppState | null, next: AppState): AppState {
 
 export default function App() {
   const visible = useWindowVisible();
+  const softwareUpdate = useDesktopUpdate();
 
   const [app, setApp] = useState<AppState | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -241,12 +244,20 @@ export default function App() {
   const extra=extensions.registry.extensions.flatMap(entry=>{const pkg=extensionPage(entry);return pkg?[{id:(`extension:${pkg.id}` as const),label:pkg.name,icon:LayoutDashboard,sub:pkg.description,board:pkg.page}]:[];});
   const routes=[...pages,...extra];
   const section=sections.find(s=>s.tabs.includes(page));
-  const sectionLink=({label,tabs,icon:Icon}:typeof sections[number])=><button type="button" className="rail-link" key={tabs[0]} aria-label={label} title={label} aria-current={tabs.includes(page)?'page':undefined} onClick={()=>navigate(tabs[0])}><Icon size={19} strokeWidth={1.75}/><span>{label}</span></button>;
+  const sectionLink=({label,tabs,icon:Icon}:typeof sections[number])=>{
+    const update=tabs.includes('application') && softwareUpdate?.version;
+    const title=update ? label+' · 发现新版本 '+update : label;
+    return <button type="button" className="rail-link" key={tabs[0]} aria-label={label} title={title}
+      aria-current={tabs.includes(page)?'page':undefined} onClick={()=>navigate(tabs[0])}>
+      <Icon size={19} strokeWidth={1.75}/><span>{label}</span>
+      {update&&<i className="update-dot" aria-label="有软件更新"/>}
+    </button>;
+  };
   const currentPage=routes.find(p=>p.id===page);
   const custom=extra.find(p=>p.id===page);
   const View=views[page as keyof typeof views];
   const heading=currentPage||{label:'扩展页面不可用',icon:LayoutDashboard,sub:'扩展已停用或移除。'};
-  return <RegistryContext.Provider value={extensions}><DeskContext.Provider value={{ app, busy, update, saveSettings, deviceSettings:effectiveSettings,orientation:orientation?{...orientation,...orientPatch}:null,editOrientation,editDeviceSettings,pendingDeviceSync,notify, navigate, registerDirty, holdNavigation, guardNavigation:transition, configureCard: setCardSettings, editCard, importCard, exportCard, connect: () => setConnectOpen(true) }}>
+  return <RegistryContext.Provider value={extensions}><DeskContext.Provider value={{ app, softwareUpdate, busy, update, saveSettings, deviceSettings:effectiveSettings,orientation:orientation?{...orientation,...orientPatch}:null,editOrientation,editDeviceSettings,pendingDeviceSync,notify, navigate, registerDirty, holdNavigation, guardNavigation:transition, configureCard: setCardSettings, editCard, importCard, exportCard, connect: () => setConnectOpen(true) }}>
     <div className={`dsc-shell${compactNav ? ' compact-nav' : ''}`}>
       <aside className="app-rail">
         <div className="rail-head">
@@ -282,7 +293,7 @@ export default function App() {
               {(['overview','cards','workshop','screensaver','settings','data'].includes(page)||(pendingDeviceSync&&!['clock','notes','streaming','usage'].includes(page))) && <button className={`button sync-device${pendingDeviceSync?' primary has-changes':''}`} data-pending={pendingDeviceSync} title={pendingDeviceSync?'应用待同步修改':'同步当前卡片与配置'} onClick={() => void sync()} disabled={busy}>{busy ? <LoaderCircle size={15} className="spin"/> : <RefreshCw size={15}/>}同步到设备{pendingDeviceSync&&<span className="sync-pending-dot" aria-label="有待同步修改"/>}</button>}
             </div>
           </header>
-          {section&&section.tabs.length>1&&<nav className="page-routes" aria-label={section.label+'页面'}>{section.tabs.map(id=><button key={id} type="button" aria-current={id===page?'page':undefined} onClick={()=>navigate(id)}>{pages.find(r=>r.id===id)?.label}</button>)}</nav>}
+          {section&&section.tabs.length>1&&<nav className="page-routes" aria-label={section.label+'页面'}>{section.tabs.map(id=><button key={id} type="button" aria-current={id===page?'page':undefined} onClick={()=>navigate(id)}>{pages.find(r=>r.id===id)?.label}{id==='application'&&softwareUpdate?.version&&<i className="update-dot" aria-label="有软件更新"/>}</button>)}</nav>}
           {(app.demoMode || !desktopRuntime) && <div className="demo-banner"><Info size={16} /><span>{desktopRuntime ? '演示模式：样例数据已标识。' : '浏览器演示 · 示例数据，修改仅保存在本机。'}</span>{desktopRuntime && <button onClick={() => void update('set_demo_mode', { enabled: false }, '已退出演示模式。')}>退出演示</button>}</div>}
           {desktopRuntime&&!app.demoMode&&app.device.connected&&app.syncWarning&&<div role="status" className="inline-error">自动同步暂缓 · {app.syncWarning}</div>}
           <Suspense fallback={<p role="status" className="page-note">正在载入页面…</p>}>

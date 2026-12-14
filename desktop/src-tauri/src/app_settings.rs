@@ -18,6 +18,7 @@ pub struct ApplicationPreferences {
     pub low_power_mode: bool,
     pub collection_enabled: bool,
     pub background_refresh_seconds: u64,
+    pub updates: crate::desktop_update::Preferences,
 }
 impl Default for ApplicationPreferences {
     fn default() -> Self {
@@ -29,6 +30,7 @@ impl Default for ApplicationPreferences {
             low_power_mode: true,
             collection_enabled: true,
             background_refresh_seconds: 120,
+            updates: Default::default(),
         }
     }
 }

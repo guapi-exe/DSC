@@ -1,10 +1,11 @@
+import { Printer3D } from './Printer3D';
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Activity, AudioLines, ChartNoAxesCombined, Clock3, Cpu, FileCode2, MessageSquareText, Gauge, StickyNote, TrendingUp, X } from 'lucide-react';
 import type { InstalledCard } from './types';
 
 export function CardIcon({ card, size = 21 }: { card: InstalledCard; size?: number }) {
-  const icons: Record<string, typeof Clock3> = { clock: Clock3, 'ai-usage': ChartNoAxesCombined, conversations: MessageSquareText, stocks: TrendingUp, audio: AudioLines, system: Cpu, notes: StickyNote };
+  const icons: Record<string, typeof Clock3> = { clock: Clock3, 'ai-usage': ChartNoAxesCombined, conversations: MessageSquareText, stocks: TrendingUp, audio: AudioLines, system: Cpu, notes: StickyNote, printers: Printer3D };
   const categoryIcons: Record<string, typeof Clock3> = { utility: Activity, ai: Gauge, finance: TrendingUp, audio: AudioLines, custom: FileCode2 };
   const Icon = icons[card.manifest.id] || categoryIcons[card.manifest.category] || FileCode2;
   return <span className="card-icon"><Icon size={size} strokeWidth={1.65} /></span>;

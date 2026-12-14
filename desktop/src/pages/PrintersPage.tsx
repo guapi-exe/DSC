@@ -1,3 +1,4 @@
+import { Printer3D } from '../Printer3D';
 import './printer-discovery.css';
 import {Cloud} from 'lucide-react';
 import {CloudDialog,OfficialControls,useBambuCloud} from './BambuCloud';
@@ -6,7 +7,7 @@ import ChoiceMenu from './ChoiceMenu';
 import PageActions from '../PageActions';
 import { useWindowVisible } from '../visibility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Info, Lightbulb, LoaderCircle, Pause, Play, Printer, ScanLine, RefreshCw, Settings2, Square, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Info, Lightbulb, LoaderCircle, Pause, Play, ScanLine, RefreshCw, Settings2, Square, Trash2 } from 'lucide-react';
 import { command, desktopRuntime } from '../bridge';
 import { useDesk } from '../context';
 import type { PrinterAction, PrinterCommandResult, PrinterDiscoveryCandidate, PrinterDiscoveryResult, PrinterFiles, PrinterKind, PrinterProfile, PrinterRecord, PrinterSnapshot, PrinterWorkspace } from '../../../protocol/printers';
@@ -82,7 +83,7 @@ function PrinterFleet({printers,onSelect}:{printers:PrinterRecord[];onSelect:(id
     <ul>{shown.map(item=>{
       const s=item.status;const fresh=item.profile.enabled&&live(s);
       return <li key={item.profile.id}><button className="printer-fleet-row" aria-label={'查看打印机 '+item.profile.name} onClick={()=>onSelect(item.profile.id)}>
-        <span className="printer-fleet-device"><Printer size={20}/><span><strong title={item.profile.name}>{item.profile.name}</strong><small>{fromCloud(item)?'云端':kinds[item.profile.kind]}</small></span></span>
+        <span className="printer-fleet-device"><Printer3D size={20}/><span><strong title={item.profile.name}>{item.profile.name}</strong><small>{fromCloud(item)?'云端':kinds[item.profile.kind]}</small></span></span>
         <span className="printer-fleet-task">
           <StatusLabel item={item}/>
           {fresh&&<span className="printer-fleet-job" title={s.jobName||undefined}>{s.jobName||(s.state==='idle'?'暂无打印任务':'暂无任务信息')}</span>}
@@ -167,10 +168,10 @@ export default function PrintersPage() {
     <PageActions>
       {native&&!remoteSelected&&!!local.printers.length&&<button className="button" disabled={busy||loading} onClick={()=>void mutate('refresh_printers',record?{id:record.profile.id}:{},'已查询打印机状态。')}><RefreshCw size={15} className={busy?'spin':''}/>刷新状态</button>}
       {native?<button className="button primary" disabled={busy||loading} onClick={()=>setDiscovering(true)}><ScanLine size={15}/>扫描打印机</button>:
-        <button className="button primary" disabled={busy||loading} onClick={()=>newPrinter()}><Printer size={15}/>添加演示配置</button>}
+        <button className="button primary" disabled={busy||loading} onClick={()=>newPrinter()}><Printer3D size={15}/>添加演示配置</button>}
     </PageActions>
     {loadError && <div className="inline-error">{loadError}<button className="text-button" onClick={() => void load()}>重新读取</button></div>}
-    {loading&&!remote.length ? <section className="desk-printer-empty" role="status"><LoaderCircle className="spin" size={22}/><h2>正在读取打印机</h2></section> : !workspace.printers.length ? <section className="desk-printer-empty empty-fleet"><Printer size={40} strokeWidth={1.4}/><div><h2>还没有打印机</h2><p>{native?'扫描局域网或手动添加设备。':'使用演示配置预览打印机面板。'}</p></div></section> : !record||!status?<PrinterFleet printers={workspace.printers} onSelect={openPrinter}/>:<section className="printer-machine">
+    {loading&&!remote.length ? <section className="desk-printer-empty" role="status"><LoaderCircle className="spin" size={22}/><h2>正在读取打印机</h2></section> : !workspace.printers.length ? <section className="desk-printer-empty empty-fleet"><Printer3D size={40} strokeWidth={1.4}/><div><h2>还没有打印机</h2><p>{native?'扫描局域网或手动添加设备。':'使用演示配置预览打印机面板。'}</p></div></section> : !record||!status?<PrinterFleet printers={workspace.printers} onSelect={openPrinter}/>:<section className="printer-machine">
       <header className="printer-machine-header"><button className="text-button" onClick={()=>setSelected('')}><ArrowLeft size={15}/>打印机总览</button>
         <div className="printer-machine-heading"><div><h2>{record.profile.name}</h2><p>{remoteSelected?'云端':kinds[record.profile.kind]}</p></div><StatusLabel item={record}/></div>
       </header>
@@ -294,7 +295,7 @@ function PrinterDiscovery({supported,printers,onClose,onManual,onPick,onView}:{
       {error&&<p role="alert" className="inline-error">{error}</p>}
       {rows.length>0&&<ul className="printer-discovery-list" aria-label="扫描结果">{rows.map(found=>{
         const saved=printers.find(p=>sameEndpoint(p.profile,found));
-        return <li key={found.id}><Printer size={18} aria-hidden="true"/><div className="printer-discovery-ident">
+        return <li key={found.id}><Printer3D size={18} aria-hidden="true"/><div className="printer-discovery-ident">
           <strong>{found.name}</strong><span>{found.model||kinds[found.kind]} · {found.address}</span>
         </div>{saved?<div className="printer-discovery-existing"><small>已添加</small><button className="text-button" aria-label={'查看 '+found.name} onClick={()=>onView(saved.profile.id)}>查看</button></div>:
           <button className="button" aria-label={'选择 '+found.name} onClick={()=>onPick(found)}>选择<ArrowRight size={13}/></button>}</li>;
@@ -354,7 +355,7 @@ function PrinterEditor({ native, cloud, onCloudDone, record, candidate, onClose,
       <div className="printer-editor-content">
       {error&&<div className="inline-error" role="alert">{error}</div>}
       {canOpenCloud&&(cloud.error||cloud.data.message)&&<div className="inline-error" role="status">{cloud.error||cloud.data.message}</div>}
-      {candidate?<div className="printer-connection-summary"><Printer size={22}/><div><strong>{profile.name}</strong><span>{kinds[profile.kind]} · {profile.address}</span></div></div>:
+      {candidate?<div className="printer-connection-summary"><Printer3D size={22}/><div><strong>{profile.name}</strong><span>{kinds[profile.kind]} · {profile.address}</span></div></div>:
        <div className="form-grid">{nameField}<div className="field-label"><span>连接协议</span>
          <ChoiceMenu label="连接协议" value={profile.kind} options={Object.entries(kinds).map(([value,label])=>({value,label}))}
            onChange={v=>{setProfile(old=>({...old,kind:v as PrinterKind,serial:'',developerMode:false}));setSecret('');setError('');}}/></div>

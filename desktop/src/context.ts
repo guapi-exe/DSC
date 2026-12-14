@@ -1,3 +1,4 @@
+import type { UpdateStatus } from './desktopUpdate';
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { AppState, DeviceSettings, InstalledCard } from './types';
 import type {DeviceSettingsPatch} from './deviceDraft';
@@ -7,6 +8,7 @@ export type PanelDirection = 0|90|180|270;
 export type OrientationPatch = {automatic?:boolean;landscapeOnly?:boolean;secondary?:boolean;locked?:PanelDirection};
 export type PanelOrientation = {automatic:boolean;landscapeOnly?:boolean;secondary:boolean;locked:PanelDirection;degrees:PanelDirection;available:boolean};
 export interface DeskContextValue {
+  softwareUpdate: UpdateStatus | null;
   orientation:PanelOrientation|null;
   editOrientation:(patch:OrientationPatch)=>void;
   app: AppState;

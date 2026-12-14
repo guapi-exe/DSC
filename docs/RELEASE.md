@@ -17,9 +17,18 @@ git push origin v1.0.0
 | macOS Intel / Apple 芯片 | .dmg | `npm run tauri -- build --bundles app,dmg -- --locked` |
 | Linux x64 | .deb、.AppImage | `npm run tauri -- build --bundles deb,appimage -- --locked` |
 
+### 软件更新
+
+打开「设置 → 应用设置 → 软件更新」。启动约 12 秒后首次检查，正常情况下每 6 小时检查一次，失败约 30 分钟后重试。检查和下载由托盘进程执行。关闭自动检查后可手动检查；仅关闭自动下载则只提示版本。
+
+- 正式版默认只接受正式版，预览版默认也接收预发布。检查 GitHub Releases 最近 20 条记录，按语义版本选择高于本机的最新适配包，忽略草稿。切换通道不会降级。
+- 「自动」优先直连查询版本，下载依次尝试 GHFast、GHProxy 和 GitHub。「国内加速」优先走 GHProxy，下载失败再试 GHFast、GitHub。「仅直连」只走 GitHub。第三方加速只请求公开 DSC 版本与文件，不转发账号、设备信息或登录令牌。
+- Windows 完整版只匹配 `DSC-<版本>-windows-x86_64-full.exe`。构建完整版时单独上传同名追加 `.sha256` 的文件（SHA-256、两个空格、完整文件名），签名版同时上传对应的 `.exe.sig`。标准包使用工作流生成的 SHA256SUMS。
+- 下载到应用数据目录的 `updates/`，先验证大小和 SHA-256，再原子写入。未内置公钥或没有签名时，校验值必须来自直连的 GitHub 资产摘要或发布校验文件；无法直连核对就停止。通过校验后需打开文件夹手动安装。已有公钥且发布附签名时，还须匹配本地公钥和签名中的版本，安装前会再次验证。不会在后台重启应用。
+
 ### 应用内安装更新
 
-首次发布前，在可信机器用 `npm run tauri -- signer generate -w <仓库外的私钥路径>` 建立升级签名密钥。备份私钥和口令。只在 GitHub 的 Actions 配置里填写：
+首次发布签名版前，在可信机器用 `npm run tauri -- signer generate -w <仓库外的私钥路径>` 建立升级签名密钥。备份私钥和口令。只在 GitHub 的 Actions 配置里填写：
 
 | 类型 | 名称 | 值 |
 |---|---|---|
@@ -27,7 +36,7 @@ git push origin v1.0.0
 | Secret | TAURI_SIGNING_PRIVATE_KEY_PASSWORD | 对应口令 |
 | Variable | TAURI_SIGNING_PUBLIC_KEY | Tauri .pub 文件内容 |
 
-未配置时只发布手动安装包和 SHA256SUMS。缺一侧密钥会中止发版。签名版生成 latest.json；设置页从 GitHub 最新正式版检查更新，确认后验证签名、安装并重启。Linux 应用内安装限 AppImage。未内置公钥的旧版本需手动安装首次签名版。持续使用同一签名密钥。升级签名与 Windows 代码签名、macOS Developer ID 和公证是不同流程；本工作流未附带平台证书。
+未配置时只发布手动安装包和 SHA256SUMS。缺一侧密钥会中止发版。签名发布仍生成 latest.json。新客户端从同一版本的 Releases 附件读取签名；macOS 使用 .app.tar.gz 和对应签名，手动安装使用 .dmg。Linux 应用内安装限 AppImage。未内置公钥的旧版本需手动安装首次签名版。持续使用同一签名密钥。升级签名与 Windows 代码签名、macOS Developer ID 和公证是不同流程；本工作流未附带平台证书。
 
 ## 屏幕固件
 

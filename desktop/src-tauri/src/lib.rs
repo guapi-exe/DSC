@@ -970,7 +970,10 @@ fn save_application_settings(
     manager: State<'_, app_settings::SettingsManager>,
     preferences: app_settings::ApplicationPreferences,
 ) -> Result<app_settings::ApplicationSettings> {
-    manager.save(&app, preferences)
+    let previous = manager.preferences().updates;
+    let saved = manager.save(&app, preferences)?;
+    desktop_update::changed(&app, previous);
+    Ok(saved)
 }
 fn audio_target(state: &AppState) -> Result<()> {
     if !state.device.connected || state.demo_mode {
@@ -1292,6 +1295,7 @@ pub fn run() {
                 refresh_gate: tokio::sync::Mutex::new(()),
                 device_gate: tokio::sync::Mutex::new(()),
             });
+            desktop_update::start(app.handle());
             let connection_handle=app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -1537,6 +1541,7 @@ pub fn run() {
             set_quota_credential,
             refresh_quotas,
             query_usage,
+            desktop_update::desktop_update_status,
             desktop_update::check_desktop_update,
             desktop_update::install_desktop_update,
             desktop_update::open_desktop_releases,

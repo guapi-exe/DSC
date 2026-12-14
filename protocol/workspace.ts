@@ -26,7 +26,12 @@ export interface UsageAnalysis {
   byModel: UsageBreakdownRow[]; byProvider: UsageBreakdownRow[]; byTool: UsageBreakdownRow[]; warnings: string[];
 }
 
+export type UpdateRoute = 'auto' | 'accelerated' | 'direct';
+export interface UpdatePreferences {
+  enabled: boolean; download: boolean; preview: boolean; route: UpdateRoute;
+}
 export interface ApplicationPreferences {
+  updates: UpdatePreferences;
   schemaVersion: 1; startHidden: boolean; closeToTray: boolean; autostartEnabled: boolean;
   lowPowerMode: boolean; collectionEnabled: boolean; backgroundRefreshSeconds: number;
 }
@@ -37,6 +42,7 @@ export interface ApplicationSettingsState {
 export const defaultApplicationPreferences: ApplicationPreferences = {
   schemaVersion: 1, startHidden: true, closeToTray: true, autostartEnabled: false,
   lowPowerMode: true, collectionEnabled: true, backgroundRefreshSeconds: 120,
+  updates: { enabled: true, download: true, preview: true, route: 'auto' },
 };
 
 export interface BoardAudioConfig { enabled: boolean; device: string; channel: number; gain: number }
