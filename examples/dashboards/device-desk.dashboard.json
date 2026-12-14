@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "board": {
+    "id": "device-desk",
+    "name": "桌面信息",
+    "description": "时钟、设备状态与板载拾音",
+    "columns": 12,
+    "filter": {
+      "from": null,
+      "to": null,
+      "providers": [],
+      "models": [],
+      "granularity": "day"
+    },
+    "widgets": [
+      {
+        "id": "desk-clock",
+        "kind": "clock",
+        "title": "时钟",
+        "layout": {
+          "x": 0,
+          "y": 0,
+          "w": 6,
+          "h": 3
+        },
+        "binding": {
+          "source": "clock"
+        },
+        "options": {
+          "showSeconds": false
+        }
+      },
+      {
+        "id": "desk-notes",
+        "kind": "text",
+        "title": "便签",
+        "layout": {
+          "x": 6,
+          "y": 0,
+          "w": 6,
+          "h": 3
+        },
+        "binding": {
+          "source": "text"
+        },
+        "options": {
+          "text": "在编辑模式中填写自己的内容。"
+        }
+      },
+      {
+        "id": "desk-cpu",
+        "kind": "metric",
+        "title": "设备 CPU",
+        "layout": {
+          "x": 0,
+          "y": 3,
+          "w": 3,
+          "h": 2
+        },
+        "binding": {
+          "source": "device",
+          "metric": "cpuPercent"
+        },
+        "options": {
+          "format": "percent"
+        }
+      },
+      {
+        "id": "desk-memory",
+        "kind": "metric",
+        "title": "内存使用（MiB）",
+        "layout": {
+          "x": 3,
+          "y": 3,
+          "w": 3,
+          "h": 2
+        },
+        "binding": {
+          "source": "device",
+          "metric": "memoryUsedMb"
+        },
+        "options": {
+          "format": "number"
+        }
+      },
+      {
+        "id": "desk-audio",
+        "kind": "audio",
+        "title": "板载麦克风",
+        "layout": {
+          "x": 6,
+          "y": 3,
+          "w": 6,
+          "h": 3
+        },
+        "binding": {
+          "source": "audio"
+        },
+        "options": {}
+      }
+    ]
+  }
+}

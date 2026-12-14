@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "printers",
+  "name": "3D 打印机",
+  "version": "1.4.0",
+  "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "Printer",
+  "accent": "#8EC5A7",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "permissions": ["printer.local", "storage.state"],
+  "surfaces": ["preview", "detail"],
+  "settings": []
+}

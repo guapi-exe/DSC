@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "ai-usage",
+  "name": "AI 用量",
+  "version": "2.1.1",
+  "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+  "author": "DSC",
+  "category": "ai",
+  "icon": "Sparkles",
+  "accent": "#82B7FF",
+  "entry": "card.lua",
+  "refreshMs": 5000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "clock",
+    "ai.usage",
+    "storage.state"
+  ],
+  "settings": []
+}

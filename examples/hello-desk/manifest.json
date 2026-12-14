@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "hello-desk",
+  "name": "我的第一张卡片",
+  "version": "1.0.0",
+  "description": "独立运行的计数卡片，旋转滚轮调整数字。",
+  "author": "Your name",
+  "category": "custom",
+  "icon": "Shapes",
+  "accent": "#80DDBA",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "permissions": ["clock", "storage.state"],
+  "settings": [{"key":"greeting","label":"问候语","type":"string","default":"你好，桌面。"}]
+}

@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    "desktop/src/shell.css",
+    "desktop/src/usage-page.css",
+    "cards/ai-usage/card.lua"
+  ],
+  "desktop": {
+    "light": {
+      "--canvas": "#ffffff",
+      "--rail": "#f5f6f7",
+      "--panel": "#fff",
+      "--soft": "#f1f2f4",
+      "--hover": "#eaedf0",
+      "--selected": "#e5e8eb",
+      "--border": "#e4e6e9",
+      "--control": "#c9cdd2",
+      "--ink": "#202429",
+      "--muted": "#626974",
+      "--accent": "#3a434e",
+      "--accent-bg": "#e9edf2",
+      "--action": "#25292e",
+      "--on-action": "#fff",
+      "--danger": "#a23c37",
+      "--danger-bg": "#fff1ef",
+      "--warn": "#7b581d",
+      "--warn-bg": "#faf3e8",
+      "--online": "#287453",
+      "--series": "#646b70",
+      "--radius": "12px",
+      "--space": "clamp(15px, 1.45vw, 24px)",
+      "--gutter": "clamp(22px, 2.7vw, 50px)"
+    },
+    "dark": {
+      "--canvas": "#1b1c1f",
+      "--rail": "#161719",
+      "--panel": "#202226",
+      "--soft": "#26282c",
+      "--hover": "#2d3035",
+      "--selected": "#303238",
+      "--border": "#34373b",
+      "--control": "#494d55",
+      "--ink": "#eff0f3",
+      "--muted": "#a7adb5",
+      "--accent": "#d0d0cf",
+      "--accent-bg": "#353537",
+      "--action": "#eceef2",
+      "--on-action": "#212327",
+      "--danger": "#f0a4a0",
+      "--danger-bg": "#3b2829",
+      "--warn": "#dfc28b",
+      "--warn-bg": "#332e25",
+      "--online": "#5dcb99",
+      "--series": "#a9afb4",
+      "--radius": "12px",
+      "--space": "clamp(15px, 1.45vw, 24px)",
+      "--gutter": "clamp(22px, 2.7vw, 50px)"
+    }
+  },
+  "usage": {
+    "light": {
+      "--u-input": "#235ea9",
+      "--u-output": "#7041aa",
+      "--u-read": "#126f58",
+      "--u-write": "#89580d",
+      "--heat-0": "#e9edee",
+      "--heat-1": "#c8dce4",
+      "--heat-2": "#95b9cb",
+      "--heat-3": "#6090aa",
+      "--heat-4": "#37687f",
+      "--heat-missing": "#c2c8cb",
+      "--heat-future": "#e1e3e4",
+      "--series-0": "#487fa7",
+      "--series-1": "#9470af",
+      "--series-2": "#508774",
+      "--series-3": "#b1854d",
+      "--series-4": "#a5676c",
+      "--series-5": "#78808c",
+      "--series-6": "#95989a",
+      "--u-gap": "clamp(12px, 1.4vw, 20px)"
+    },
+    "dark": {
+      "--u-input": "#82b7ff",
+      "--u-output": "#c2a2ff",
+      "--u-read": "#67d5b4",
+      "--u-write": "#f0be70",
+      "--heat-0": "#2b2f32",
+      "--heat-1": "#334955",
+      "--heat-2": "#47677a",
+      "--heat-3": "#7496a9",
+      "--heat-4": "#abd4e9",
+      "--heat-missing": "#404246",
+      "--heat-future": "#343538",
+      "--series-0": "#78a6c5",
+      "--series-1": "#ab92c1",
+      "--series-2": "#7da995",
+      "--series-3": "#c1a16e",
+      "--series-4": "#bf888c",
+      "--series-5": "#8c98a4",
+      "--series-6": "#717478",
+      "--u-gap": "clamp(12px, 1.4vw, 20px)"
+    }
+  },
+  "nativeTokenSeries": {
+    "light": {
+      "inputTokens": "#235EA9",
+      "outputTokens": "#7041AA",
+      "cacheReadTokens": "#126F58",
+      "cacheWriteTokens": "#89580D"
+    },
+    "dark": {
+      "inputTokens": "#82B7FF",
+      "outputTokens": "#C2A2FF",
+      "cacheReadTokens": "#67D5B4",
+      "cacheWriteTokens": "#F0BE70"
+    }
+  },
+  "semanticColorsMatch": true
+}

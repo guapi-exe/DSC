@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "dsc-counter",
+  "name": "独立计数卡片",
+  "version": "1.0.0",
+  "description": "由 DSC 管理、可在设备 Lua 运行时独立运行的滚轮计数卡。",
+  "icon": "clock",
+  "kind": "device.card",
+  "card": {
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "dsc-counter",
+      "name": "我的计数器",
+      "version": "1.0.0",
+      "description": "旋转滚轮调整数字，短按归零。",
+      "author": "DSC",
+      "category": "custom",
+      "icon": "Shapes",
+      "accent": "#4E704D",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "default": "我的计数器"
+        }
+      ]
+    },
+    "source": "return {\n  render = function(ctx)\n    local w, h = ctx.width, ctx.height\n    local dark = ctx.theme == \"dark\"\n    local fg = dark and \"#EEEEE6\" or \"#262824\"\n    local bg = dark and \"#222320\" or \"#F8F7F3\"\n    local accent = dark and \"#B4C9A4\" or \"#4E704D\"\n    return {width=w, height=h, background=bg, nodes={\n      {id=\"title\",type=\"text\",x=w*.07,y=h*.10,width=w*.86,height=h*.16,\n       text=ctx.settings.title or \"我的计数器\",fontSize=h*.07,color=fg},\n      {id=\"value\",type=\"text\",x=w*.07,y=h*.34,width=w*.86,height=h*.32,\n       text=tostring(ctx.state.count or 0),fontSize=h*.23,color=accent},\n      {id=\"hint\",type=\"text\",x=w*.07,y=h*.82,width=w*.86,height=h*.10,\n       text=\"DSC · 旋转调整，短按归零\",fontSize=h*.04,color=fg}\n    }}\n  end,\n  on_event = function(ctx, event)\n    if event.type == \"rotate\" then\n      return {count=math.max(-9999, math.min(9999, (ctx.state.count or 0)+(event.delta or 0)))}\n    end\n    if event.type == \"click\" then return {count=0} end\n    return nil\n  end\n}\n"
+  }
+}

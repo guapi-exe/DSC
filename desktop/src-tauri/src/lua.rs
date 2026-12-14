@@ -1,0 +1,533 @@
+use crate::{
+    model::*,
+    store::{color, validate_source},
+};
+use mlua::{
+    ChunkMode, Function, HookTriggers, Lua, LuaOptions, LuaSerdeExt, MultiValue, StdLib, Table,
+    Value, VmState,
+};
+use std::{
+    cell::Cell,
+    collections::HashSet,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+pub fn render(
+    source: &str,
+    mut context: serde_json::Value,
+    event: Option<&CardEvent>,
+) -> Result<(CardScene, Option<Object>)> {
+    validate_source(source)?;
+    normalize_json_numbers(&mut context);
+    let lua = Lua::new_with(
+        StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
+        LuaOptions::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    lua.set_memory_limit(4 * 1024 * 1024)
+        .map_err(|e| e.to_string())?;
+    // pcall/xpcall are removed too: a script must not swallow the instruction-budget error forever.
+    for name in [
+        "io",
+        "os",
+        "package",
+        "debug",
+        "dofile",
+        "loadfile",
+        "load",
+        "require",
+        "collectgarbage",
+        "print",
+        "warn",
+        "pcall",
+        "xpcall",
+        "coroutine",
+    ] {
+        lua.globals()
+            .set(name, Value::Nil)
+            .map_err(|e| e.to_string())?;
+    }
+    restrict_string_patterns(&lua).map_err(lua_error)?;
+    let steps = Rc::new(Cell::new(0u32));
+    let counter = steps.clone();
+    let started = Instant::now();
+    lua.set_hook(
+        HookTriggers::new().every_nth_instruction(1000),
+        move |_, _| {
+            let count = counter.get() + 1000;
+            counter.set(count);
+            if count >= 200_000 || started.elapsed() > Duration::from_millis(100) {
+                return Err(mlua::Error::RuntimeError("Lua 超过指令/时间预算".into()));
+            }
+            Ok(VmState::Continue)
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let module: Table = lua
+        .load(source)
+        .set_name("card.lua")
+        .set_mode(ChunkMode::Text)
+        .eval()
+        .map_err(lua_error)?;
+    let ctx: Table = match lua
+        .to_value_with(
+            &context,
+            mlua::SerializeOptions::new()
+                .serialize_none_to_null(false)
+                .serialize_unit_to_null(false),
+        )
+        .map_err(lua_error)?
+    {
+        Value::Table(t) => t,
+        _ => return Err("无效卡片上下文".into()),
+    };
+    let mut new_state = None;
+    if let Some(event) = event {
+        if !["rotate", "click", "back", "tick", "action"].contains(&event.kind.as_str())
+            || (event.kind=="action" && event.id.as_ref().is_none_or(|s|s.is_empty()||s.len()>64))
+            || event
+                .delta
+                .is_some_and(|v| !v.is_finite() || v.abs() > 1000.)
+        {
+            return Err("无效卡片事件".into());
+        }
+        if let Some(handler) = module
+            .get::<Option<Function>>("on_event")
+            .map_err(lua_error)?
+        {
+            let mut event_value = serde_json::to_value(event).map_err(|e| e.to_string())?;
+            normalize_json_numbers(&mut event_value);
+            let result: Value = handler
+                .call((
+                    ctx.clone(),
+                    lua.to_value_with(
+                        &event_value,
+                        mlua::SerializeOptions::new()
+                            .serialize_none_to_null(false)
+                            .serialize_unit_to_null(false),
+                    )
+                    .map_err(lua_error)?,
+                ))
+                .map_err(lua_error)?;
+            if !matches!(result, Value::Nil) {
+                check_tree(&result, 0, &mut 0, &mut HashSet::new())?;
+                let mut object: Object = lua
+                    .from_value(result.clone())
+                    .map_err(|_| "on_event 必须返回状态对象或 nil".to_string())?;
+                for value in object.values_mut() {
+                    normalize_json_numbers(value);
+                }
+                if serde_json::to_vec(&object)
+                    .map_err(|e| e.to_string())?
+                    .len()
+                    > 32 * 1024
+                {
+                    return Err("卡片状态超过 32KiB".into());
+                }
+                ctx.set(
+                    "state",
+                    lua.to_value_with(
+                        &object,
+                        mlua::SerializeOptions::new()
+                            .serialize_none_to_null(false)
+                            .serialize_unit_to_null(false),
+                    )
+                    .map_err(lua_error)?,
+                )
+                .map_err(lua_error)?;
+                new_state = Some(object);
+            } else {
+                ctx.set(
+                    "state",
+                    lua.to_value_with(
+                        &context["state"],
+                        mlua::SerializeOptions::new()
+                            .serialize_none_to_null(false)
+                            .serialize_unit_to_null(false),
+                    )
+                    .map_err(lua_error)?,
+                )
+                .map_err(lua_error)?;
+            }
+        }
+    }
+    let function: Function = module
+        .get("render")
+        .map_err(|_| "卡片必须返回包含 render 函数的模块".to_string())?;
+    let result: Value = function.call(ctx).map_err(lua_error)?;
+    check_tree(&result, 0, &mut 0, &mut HashSet::new())?;
+    let mut scene: CardScene = lua
+        .from_value(result)
+        .map_err(|_| "render 返回值不符合 CardScene 协议".to_string())?;
+    for action in &mut scene.actions {
+        if let Some(clock)=&mut action.clock {
+            if let Some(weekdays)=clock.get_mut("alarm").and_then(|v|v.get_mut("weekdays")) {
+                if weekdays.as_object().is_some_and(|o|o.is_empty()) {*weekdays=serde_json::json!([]);}
+            }
+        }
+    }
+    validate_scene(&scene)?;
+    if scene.width != context["width"].as_u64().unwrap_or(0) as u32
+        || scene.height != context["height"].as_u64().unwrap_or(0) as u32
+    {
+        return Err("场景尺寸必须等于上下文尺寸".into());
+    }
+    Ok((scene, new_state))
+}
+// The board's cJSON bridge injects safe integral JSON numbers as LuaInteger.
+// Normalize context, events and returned state so tostring(3) agrees on both runtimes.
+fn normalize_json_numbers(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Number(number) => {
+            if let Some(n) = number.as_f64() {
+                if n.is_finite() && n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0 {
+                    *number = serde_json::Number::from(n as i64);
+                } else if let Some(float) = serde_json::Number::from_f64(n) {
+                    *number = float;
+                }
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                normalize_json_numbers(value);
+            }
+        }
+        serde_json::Value::Object(values) => {
+            for value in values.values_mut() {
+                normalize_json_numbers(value);
+            }
+        }
+        _ => {}
+    }
+}
+// Lua patterns execute in C and do not advance the instruction hook. SDK v1 permits
+// bounded literal searches only; match the device wrapper, including Lua truthiness.
+fn restrict_string_patterns(lua: &Lua) -> mlua::Result<()> {
+    let strings: Table = lua.globals().get("string")?;
+    strings.set("dump", Value::Nil)?;
+    for name in ["find", "match", "gmatch", "gsub"] {
+        let original: Function = strings.get(name)?;
+        let wrapper = lua.create_function(move |lua, args: MultiValue| {
+            let input = lua.coerce_string(args.front().cloned().unwrap_or(Value::Nil))?
+                .ok_or_else(|| mlua::Error::RuntimeError("String search requires string arguments".into()))?;
+            let pattern = lua.coerce_string(args.get(1).cloned().unwrap_or(Value::Nil))?
+                .ok_or_else(|| mlua::Error::RuntimeError("String search requires string arguments".into()))?;
+            if input.as_bytes().len() > 65536 || pattern.as_bytes().len() > 256 {
+                return Err(mlua::Error::RuntimeError("String search size budget exceeded".into()));
+            }
+            let plain = name == "find" && args.get(3).is_some_and(|v| !matches!(v, Value::Nil | Value::Boolean(false)));
+            if !plain && pattern.as_bytes().iter().any(|b| b"^$()%.[]*+-?".contains(b)) {
+                return Err(mlua::Error::RuntimeError("Lua patterns are disabled; use literal strings (or string.find with plain=true)".into()));
+            }
+            original.call::<MultiValue>(args)
+        })?;
+        strings.set(name, wrapper)?;
+    }
+    Ok(())
+}
+fn check_tree(
+    value: &Value,
+    depth: usize,
+    count: &mut usize,
+    path: &mut HashSet<usize>,
+) -> Result<()> {
+    *count += 1;
+    if depth > 24 || *count > 8192 {
+        return Err("Lua 返回数据超过深度或条目预算".into());
+    }
+    match value {
+        Value::Table(table) => {
+            let pointer = table.to_pointer() as usize;
+            if !path.insert(pointer) {
+                return Err("Lua 返回数据包含循环引用".into());
+            }
+            for pair in table.pairs::<Value, Value>() {
+                let (k, v) = pair.map_err(lua_error)?;
+                check_tree(&k, depth + 1, count, path)?;
+                check_tree(&v, depth + 1, count, path)?;
+            }
+            path.remove(&pointer);
+        }
+        Value::String(s) => {
+            if s.as_bytes().len() > 4096 {
+                return Err("Lua 返回字符串超过 4096 字节".into());
+            }
+        }
+        Value::Nil | Value::Boolean(_) | Value::Integer(_) => {}
+        Value::Number(n) => {
+            if !n.is_finite() {
+                return Err("Lua 返回非有限数值".into());
+            }
+        }
+        _ => return Err("Lua 返回数据包含不可序列化类型".into()),
+    }
+    Ok(())
+}
+fn lua_error(error: mlua::Error) -> String {
+    error.to_string().chars().take(1000).collect()
+}
+pub fn validate_scene(scene: &CardScene) -> Result<()> {
+    if !(64..=2048).contains(&scene.width)
+        || !(64..=2048).contains(&scene.height)
+        || !color(&scene.background)
+        || scene.nodes.len() > 256
+    {
+        return Err("场景尺寸、背景或节点数量无效".into());
+    }
+    let mut ids = HashSet::new();
+    if scene.actions.len()>64 {return Err("场景最多包含 64 个交互热区".into());}
+    let mut action_ids=HashSet::new();
+    for a in &scene.actions {
+        if a.notes.as_ref().is_some_and(|v|!v.is_object()||a.navigation.is_some()||a.clock.is_some()||v.to_string().len()>16384){return Err("便签操作格式无效".into());}
+        if a.clock.as_ref().is_some_and(|v|!v.is_object()||a.navigation.is_some()||v.to_string().len()>16384){return Err("时钟操作格式无效".into());}
+        if a.printer.as_ref().is_some_and(|v|!v.is_object()||a.navigation.is_some()||a.clock.is_some()||a.notes.is_some()||v.get("secret").is_some()||v.to_string().len()>16384){return Err("打印机操作格式无效".into());}
+        if a.id.is_empty()||a.id.len()>64||!action_ids.insert(&a.id)||
+            [a.x,a.y,a.width,a.height].iter().any(|v|!v.is_finite())||
+            a.x<0.||a.y<0.||a.width<1.||a.height<1.||a.x+a.width>scene.width as f64||a.y+a.height>scene.height as f64||
+            a.navigation.as_deref().is_some_and(|v|v!="home") {
+            return Err("卡片交互热区无效或重复".into());
+        }
+    }
+    let mut moving_selectors=0;
+    for n in &scene.nodes {
+        if let Some(motion)=&n.motion {
+            moving_selectors+=1;
+            if !["selection","action-focus"].contains(&motion.as_str())||n.kind!="rect"||moving_selectors>12 {return Err("选择动画仅支持最多 12 个矩形滑块".into());}
+        }
+        if n.focus_inset.is_some_and(|v|!v.is_finite()||!(0.0..=64.0).contains(&v)||n.motion.as_deref()!=Some("action-focus")){return Err("焦点缩进无效".into());}
+        if n.id.is_empty()
+            || n.id.len() > 64
+            || !ids.insert(&n.id)
+            || !["text", "rect", "line", "progress", "sparkline", "bars", "icon", "heatmap", "usage-chart"].contains(&n.kind.as_str())
+        {
+            return Err("节点 ID 或类型无效".into());
+        }
+        if n.kind == "icon" && !["monitor", "copy", "wifi", "sun", "volume-2", "moon", "settings", "x", "chevron-left", "clock", "hourglass", "timer", "alarm-clock", "cpu", "memory-stick", "thermometer", "activity", "network", "file-text", "square-check", "timer-reset", "minus", "plus"].contains(&n.icon.as_deref().unwrap_or("")) {
+            return Err("未知内置 SVG 图标".into());
+        }
+        if n.range_min.is_some() || n.range_max.is_some() {
+            match (n.range_min, n.range_max) {
+                (Some(lo), Some(hi)) if lo.is_finite() && hi.is_finite() && lo >= -8192. && hi <= 8192. && lo < hi => (),
+                _ => return Err("图表范围无效".into()),
+            }
+        }
+        if let Some(xs) = &n.x_values {
+            if xs.len() != n.values.as_ref().map_or(0, Vec::len) || xs.iter().any(|x| !x.is_finite() || !(0.0..=1.0).contains(x)) || xs.windows(2).any(|x| x[0] > x[1]) {
+                return Err("图表采样位置无效".into());
+            }
+        }
+        if !n.x.is_finite() || !n.y.is_finite() || n.x.abs() > 8192. || n.y.abs() > 8192. {
+            return Err("节点坐标无效".into());
+        }
+        for v in [n.width, n.height, n.font_size, n.radius, n.stroke_width]
+            .into_iter()
+            .flatten()
+        {
+            if !v.is_finite() || !(0.0..=8192.).contains(&v) {
+                return Err("节点尺寸无效".into());
+            }
+        }
+        for v in [n.value, n.opacity].into_iter().flatten() {
+            if !v.is_finite() || !(0.0..=1.).contains(&v) {
+                return Err("进度或透明度须为 0–1".into());
+            }
+        }
+        if n.color.as_deref().is_some_and(|c| !color(c))
+            || n.background.as_deref().is_some_and(|c| !color(c))
+            || n.text.as_ref().is_some_and(|t| t.len() > 4096)
+            || n.align
+                .as_deref()
+                .is_some_and(|a| !["left", "center", "right"].contains(&a))
+        {
+            return Err("节点文本或样式无效".into());
+        }
+        if n.values
+            .as_ref()
+            .is_some_and(|v| v.len() > 512 || v.iter().any(|v| !v.is_finite() || v.abs() > 1e15))
+        {
+            return Err("图表数据无效".into());
+        }
+        if n.kind=="heatmap" {
+            let v=n.values.as_deref().unwrap_or(&[]);
+            if v.is_empty()||v.len()>366||v.iter().any(|x|!((0.0..=1.0).contains(x)||*x == -1.0||*x == -2.0))||n.start_weekday.is_some_and(|x|x>6)||n.cell_gap.is_some_and(|x|!x.is_finite()||!(0.0..=32.0).contains(&x))||n.palette.as_ref().is_some_and(|p|p.len()!=5||p.iter().any(|c|!color(c))) {return Err("年历热图数据无效".into());}
+        }
+        if n.kind=="usage-chart" {
+            let groups=n.series.as_deref().ok_or("图表缺少序列")?;
+            let count=groups.first().map_or(0,|g|g.values.len());
+            if groups.len()>6||groups.iter().any(|g|g.label.len()>80||!color(&g.color)||g.values.is_empty()||g.values.len()>366||g.values.len()!=count||g.values.iter().any(|x|!x.is_finite()||!((0.0..=1.0).contains(x)||*x == -1.0)))||n.variant.as_deref().is_some_and(|v|! ["stacked","candles"].contains(&v))||n.bucket_size.is_some_and(|v|v<1||v>366) {return Err("用量趋势数据无效".into());}
+        }
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn selection_motion_requires_bounded_rectangles() {
+        let node=serde_json::json!({"id":"selector","type":"rect","motion":"selection","x":10,"y":20,"width":90,"height":44,"opacity":0.13});
+        let mut value=serde_json::json!({"width":1024,"height":768,"background":"#181818","nodes":[node.clone()]});
+        let valid=|v:&serde_json::Value|validate_scene(&serde_json::from_value::<CardScene>(v.clone()).unwrap()).is_ok();
+        assert!(valid(&value));
+        value["nodes"][0]["motion"]=serde_json::json!("action-focus");value["nodes"][0]["focusInset"]=serde_json::json!(6);assert!(valid(&value));
+        value["nodes"][0]["focusInset"]=serde_json::json!(65);assert!(!valid(&value));value["nodes"][0]=node.clone();
+        value["nodes"][0]["motion"]=serde_json::json!("anything");assert!(!valid(&value));
+        value["nodes"][0]=node.clone();value["nodes"][0]["type"]=serde_json::json!("text");assert!(!valid(&value));
+        value["nodes"]=serde_json::json!((0..13).map(|i|{let mut n=node.clone();n["id"]=serde_json::json!(format!("selector-{i}"));n}).collect::<Vec<_>>());assert!(!valid(&value));
+    }
+    #[test]
+    fn dense_charts_validate_calendar_sentinels_and_aligned_series() {
+        let mut value=serde_json::json!({"width":1024,"height":768,"background":"#202020","nodes":[{"id":"year","type":"heatmap","x":0,"y":0,"width":900,"height":140,"startWeekday":6,"values":vec![0.0;366]}]});
+        let parse=|v:serde_json::Value|serde_json::from_value::<CardScene>(v).unwrap();
+        assert!(validate_scene(&parse(value.clone())).is_ok());
+        value["nodes"][0]["values"][0]=serde_json::json!(-1);value["nodes"][0]["values"][1]=serde_json::json!(-2);
+        assert!(validate_scene(&parse(value.clone())).is_ok());
+        value["nodes"][0]["startWeekday"]=serde_json::json!(7);assert!(validate_scene(&parse(value)).is_err());
+        let v=serde_json::json!({"width":1024,"height":768,"background":"#202020","nodes":[{"id":"trend","type":"usage-chart","x":0,"y":0,"width":900,"height":200,"variant":"candles","bucketSize":3,"series":[{"label":"a","color":"#82B7FF","values":[0,-1,0.4]},{"label":"b","color":"#67D5B4","values":[0,0.5]}]}]});
+        assert!(validate_scene(&parse(v)).is_err());
+    }
+    fn ctx() -> serde_json::Value {
+        serde_json::json!({"width":800,"height":480,"state":{"n":0}})
+    }
+    #[test]
+    fn deeply_nested_output_is_rejected() {
+        assert!(render("return {render=function(c) local t={};local r=t;for i=1,100 do t.child={};t=t.child end;return r end}",ctx(),None).unwrap_err().contains("深度"));
+    }
+    #[test]
+    fn builtins_render_empty_and_demo_at_device_resolution() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../");
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(temp.path(), &root.join("cards")).unwrap();
+        assert_eq!(store.persisted.state.cards.len(), 5);
+        for fixture in ["empty-snapshot.json", "demo-snapshot.json"] {
+            let mut app = store.persisted.state.clone();
+            app.data = serde_json::from_slice(
+                &std::fs::read(root.join("protocol").join(fixture)).unwrap(),
+            )
+            .unwrap();
+            app.demo_mode = fixture.starts_with("demo");
+            for card in &app.cards {
+                let context = crate::model::card_context(&app, card, Object::new(), 2048, 1536);
+                let scene = render(card.source.as_ref().unwrap(), context, None)
+                    .unwrap_or_else(|e| panic!("{} {}: {e}", fixture, card.manifest.id));
+                assert!(scene.0.nodes.len() <= 256);
+            }
+        }
+    }
+    #[test]
+    fn optional_event_delta_is_lua_nil() {
+        let source="return {on_event=function(c,e) return {delta=e.delta or 0} end,render=function(c) return {width=c.width,height=c.height,background='#000000',nodes={}} end}";
+        let (_, state) = render(
+            source,
+            ctx(),
+            Some(&CardEvent {
+                kind: "rotate".into(),
+                delta: None,
+                id: None,
+            }),
+        )
+        .unwrap();
+        assert_eq!(state.unwrap()["delta"], 0);
+    }
+    #[test]
+    fn literal_string_operations_and_plain_find_remain_available() {
+        let source = "assert(string.gsub('2026T12','T',' ')== '2026 12');assert(string.match('hello','ell')=='ell');assert(string.find('a.b','.',1,true)==2);assert(string.find('a.b','.',1,0)==2);local count=0;for _ in string.gmatch('abab','ab') do count=count+1 end;assert(count==2);return {render=function(c)return {width=c.width,height=c.height,background='#000000',nodes={}}end}";
+        assert!(render(source, ctx(), None).is_ok());
+    }
+    #[test]
+    fn pathological_and_nul_hidden_lua_patterns_are_rejected() {
+        for operation in ["find", "match", "gmatch", "gsub"] {
+            let source = format!("string.{operation}(string.rep('a',100), 'a*a*a*a*a*a*b', 'x')");
+            assert!(render(&source, ctx(), None)
+                .unwrap_err()
+                .contains("Lua patterns are disabled"));
+        }
+        assert!(render(
+            "string.match(string.char(0)..'aaa', string.char(0)..'a*a*b')",
+            ctx(),
+            None
+        )
+        .unwrap_err()
+        .contains("Lua patterns are disabled"));
+        assert!(
+            render("string.find(string.rep('a',65537),'a',1,true)", ctx(), None)
+                .unwrap_err()
+                .contains("size budget")
+        );
+        assert!(
+            render("string.find('a',string.rep('a',257),1,true)", ctx(), None)
+                .unwrap_err()
+                .contains("size budget")
+        );
+    }
+    #[test]
+    fn hello_desk_rotate_three_matches_device_integer_text() {
+        let source = std::fs::read_to_string(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/hello-desk/card.lua"),
+        )
+        .unwrap();
+        let context = serde_json::json!({"width":2048,"height":1536,"theme":"dark","settings":{},"state":{"count":0.0}});
+        let (scene, state) = render(
+            &source,
+            context,
+            Some(&CardEvent {
+                kind: "rotate".into(),
+                delta: Some(3.0),
+                id: None,
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            scene
+                .nodes
+                .iter()
+                .find(|n| n.id == "counter")
+                .unwrap()
+                .text
+                .as_deref(),
+            Some("3")
+        );
+        assert_eq!(state.unwrap()["count"].as_i64(), Some(3));
+        let mut value = serde_json::json!({"fraction":3.5,"safe":3.0,"unsafe":9007199254740992u64});
+        normalize_json_numbers(&mut value);
+        assert!(value["safe"].is_i64());
+        assert!(value["fraction"].is_f64());
+        assert!(value["unsafe"].is_f64());
+    }
+    #[test]
+    fn instruction_limit_stops_untrusted_loop() {
+        assert!(render("while true do end", ctx(), None)
+            .unwrap_err()
+            .contains("预算"));
+    }
+    #[test]
+    fn memory_limit_stops_allocation() {
+        assert!(render(
+            "local s=string.rep('x', 20*1024*1024); return {}",
+            ctx(),
+            None
+        )
+        .is_err());
+    }
+    #[test]
+    fn privileged_libraries_absent() {
+        let src="assert(io==nil and os==nil and package==nil and debug==nil and load==nil and dofile==nil and pcall==nil); return {render=function(c) return {width=c.width,height=c.height,background='#000000',nodes={}} end}";
+        assert!(render(src, ctx(), None).is_ok());
+    }
+    #[test]
+    fn returned_state_changes_but_nil_does_not() {
+        let src="return {on_event=function(c,e) return {n=c.state.n+1} end,render=function(c) return {width=c.width,height=c.height,background='#000000',nodes={}} end}";
+        let (_, s) = render(
+            src,
+            ctx(),
+            Some(&CardEvent {
+                kind: "click".into(),
+                delta: None,
+                id: None,
+            }),
+        )
+        .unwrap();
+        assert_eq!(s.unwrap()["n"], 1);
+    }
+}

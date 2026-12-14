@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "receivedAt": null,
+  "demo": false,
+  "usage": {
+    "source": "未配置",
+    "scope": "unconfigured",
+    "collectedAt": null,
+    "sourceLastEventAt": null,
+    "freshness": "unconfigured",
+    "period": "today",
+    "timeZone": "Asia/Shanghai",
+    "requests": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "totalTokens": 0,
+    "costUsd": null,
+    "estimatedCost": false,
+    "models": [],
+    "daily": [],
+    "warnings": []
+  },
+  "conversations": [],
+  "stocks": [],
+  "audio": {
+    "available": false,
+    "rms": 0,
+    "peak": 0,
+    "bands": [],
+    "updatedAt": null,
+    "source": "unavailable"
+  },
+  "system": {
+    "cpuPercent": null,
+    "memoryUsedMb": null,
+    "memoryTotalMb": null,
+    "temperatureC": null,
+    "uptimeSeconds": null,
+    "ipAddress": null
+  }
+}

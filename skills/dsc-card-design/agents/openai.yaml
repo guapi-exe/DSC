@@ -1,0 +1,6 @@
+interface:
+  display_name: "DSC 卡片设计"
+  short_description: "为 DSC 公开 SDK 设计双主题页面、触摸卡片和可拼接用量看板"
+  default_prompt: "使用 $dsc-card-design 设计一张带预览和详情的 DSC 卡片，并说明如何预览。"
+policy:
+  allow_implicit_invocation: true

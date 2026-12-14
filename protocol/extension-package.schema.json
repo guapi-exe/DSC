@@ -1,0 +1,530 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Data-only desktop page or sandboxed Lua card. Total serialized package is limited to 512 KiB. Desktop widget rectangles cannot overlap; x+w<=12 and y+h<=200. Metric/source/kind combinations are validated by DSC. Saved packages are disabled initially; install/sync is explicit.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 512,
+          "type": "string"
+        },
+        "icon": {
+          "pattern": "^[A-Za-z0-9-]{1,40}$",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{1,47}$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "desktop.page"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "page": {
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "const": 12
+            },
+            "description": {
+              "maxLength": 240,
+              "type": "string"
+            },
+            "filter": {
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "granularity": {
+                  "enum": [
+                    "day",
+                    "hour"
+                  ]
+                },
+                "models": {
+                  "items": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "maxItems": 64,
+                  "type": "array"
+                },
+                "providers": {
+                  "items": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "maxItems": 16,
+                  "type": "array"
+                },
+                "to": {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tools": {
+                  "items": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "maxItems": 16,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "providers",
+                "models",
+                "granularity"
+              ],
+              "type": "object"
+            },
+            "id": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "widgets": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "binding": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "metric": {
+                        "enum": [
+                          "requests",
+                          "inputTokens",
+                          "outputTokens",
+                          "cacheReadTokens",
+                          "cacheWriteTokens",
+                          "totalTokens",
+                          "costUsd",
+                          "cpuPercent",
+                          "memoryUsedMb",
+                          "memoryTotalMb",
+                          "temperatureC",
+                          "uptimeSeconds",
+                          "rms",
+                          "peak"
+                        ]
+                      },
+                      "model": {
+                        "maxLength": 160,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "provider": {
+                        "maxLength": 160,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "source": {
+                        "enum": [
+                          "usage",
+                          "device",
+                          "audio",
+                          "clock",
+                          "text"
+                        ]
+                      },
+                      "to": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "tool": {
+                        "maxLength": 160,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "source"
+                    ],
+                    "type": "object"
+                  },
+                  "id": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "metric",
+                      "trend",
+                      "table",
+                      "breakdown",
+                      "text",
+                      "clock",
+                      "audio"
+                    ]
+                  },
+                  "layout": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "h": {
+                        "maximum": 12,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "w": {
+                        "maximum": 12,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "x": {
+                        "maximum": 11,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "y": {
+                        "maximum": 199,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ],
+                    "type": "object"
+                  },
+                  "options": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "color": {
+                        "pattern": "^#[0-9a-fA-F]{6}$",
+                        "type": "string"
+                      },
+                      "format": {
+                        "enum": [
+                          "auto",
+                          "number",
+                          "tokens",
+                          "usd",
+                          "percent"
+                        ]
+                      },
+                      "groupBy": {
+                        "enum": [
+                          "model",
+                          "provider",
+                          "tool"
+                        ]
+                      },
+                      "rows": {
+                        "maximum": 50,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "showSeconds": {
+                        "type": "boolean"
+                      },
+                      "style": {
+                        "enum": [
+                          "line",
+                          "bar"
+                        ]
+                      },
+                      "text": {
+                        "maxLength": 4096,
+                        "type": "string"
+                      }
+                    },
+                    "required": [],
+                    "type": "object"
+                  },
+                  "title": {
+                    "maxLength": 80,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "title",
+                  "layout",
+                  "binding",
+                  "options"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "description",
+            "columns",
+            "filter",
+            "widgets"
+          ],
+          "type": "object"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "version": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "id",
+        "name",
+        "version",
+        "description",
+        "kind",
+        "page"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "card": {
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "additionalProperties": false,
+              "properties": {
+                "accent": {
+                  "pattern": "^#[0-9a-fA-F]{6}$",
+                  "type": "string"
+                },
+                "author": {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                "category": {
+                  "enum": [
+                    "utility",
+                    "ai",
+                    "finance",
+                    "audio",
+                    "custom"
+                  ]
+                },
+                "description": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "entry": {
+                  "const": "card.lua"
+                },
+                "icon": {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^[a-z][a-z0-9-]{1,47}$",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 48,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "permissions": {
+                  "items": {
+                    "enum": [
+                      "clock",
+                      "ai.usage",
+                      "conversations.summary",
+                      "stocks.quote",
+                      "audio.level",
+                      "system.info",
+                      "storage.state",
+                      "notes.local"
+                    ]
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "refreshMs": {
+                  "maximum": 86400000,
+                  "minimum": 33,
+                  "type": "integer"
+                },
+                "schemaVersion": {
+                  "const": 1
+                },
+                "settings": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "default": {},
+                      "key": {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "type": "string"
+                      },
+                      "label": {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      "max": {
+                        "type": "number"
+                      },
+                      "min": {
+                        "type": "number"
+                      },
+                      "options": {
+                        "items": {
+                          "maxLength": 1024,
+                          "type": "string"
+                        },
+                        "maxItems": 64,
+                        "type": "array"
+                      },
+                      "type": {
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "select"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                "version": {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                "surfaces": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": [
+                      "preview",
+                      "detail"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "schemaVersion",
+                "id",
+                "name",
+                "version",
+                "description",
+                "author",
+                "category",
+                "icon",
+                "accent",
+                "entry",
+                "refreshMs",
+                "permissions",
+                "settings"
+              ],
+              "type": "object"
+            },
+            "source": {
+              "description": "UTF-8 Lua source, at most 128 KiB; no filesystem, network, process or module APIs.",
+              "maxLength": 131072,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "manifest",
+            "source"
+          ],
+          "type": "object"
+        },
+        "description": {
+          "maxLength": 512,
+          "type": "string"
+        },
+        "icon": {
+          "pattern": "^[A-Za-z0-9-]{1,40}$",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{1,47}$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "device.card"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "version": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "id",
+        "name",
+        "version",
+        "description",
+        "kind",
+        "card"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "DSC Extension Package v1"
+}

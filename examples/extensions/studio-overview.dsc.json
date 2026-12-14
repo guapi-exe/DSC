@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "studio-overview",
+  "name": "工作室总览",
+  "version": "1.0.0",
+  "description": "一个可以通过 MCP 创建、校验和管理的 DSC 页面。",
+  "icon": "layout",
+  "kind": "desktop.page",
+  "page": {
+    "id": "studio-overview-page",
+    "name": "工作室总览",
+    "description": "时钟、工作提示和本机 AI 用量。",
+    "columns": 12,
+    "filter": {
+      "from": null,
+      "to": null,
+      "tools": [],
+      "providers": [],
+      "models": [],
+      "granularity": "day"
+    },
+    "widgets": [
+      {
+        "id": "local-clock",
+        "kind": "clock",
+        "title": "本地时间",
+        "layout": {
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "clock"
+        },
+        "options": {
+          "showSeconds": false
+        }
+      },
+      {
+        "id": "studio-note",
+        "kind": "text",
+        "title": "工作提示",
+        "layout": {
+          "x": 4,
+          "y": 0,
+          "w": 8,
+          "h": 3
+        },
+        "binding": {
+          "source": "text"
+        },
+        "options": {
+          "text": "整理今天的任务，检查打印进度。这个页面由声明式扩展组成。"
+        }
+      },
+      {
+        "id": "usage-tokens",
+        "kind": "metric",
+        "title": "AI 用量",
+        "layout": {
+          "x": 0,
+          "y": 3,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "totalTokens"
+        },
+        "options": {
+          "format": "tokens"
+        }
+      },
+      {
+        "id": "usage-history",
+        "kind": "trend",
+        "title": "用量趋势",
+        "layout": {
+          "x": 4,
+          "y": 3,
+          "w": 8,
+          "h": 5
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "totalTokens"
+        },
+        "options": {
+          "style": "line"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "clock",
+  "name": "时钟",
+  "version": "2.0.0",
+  "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "Clock",
+  "accent": "#A4A4A7",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "surfaces": ["preview", "detail"],
+  "permissions": [
+    "clock",
+    "clock.control",
+    "storage.state"
+  ],
+  "settings": [
+    {
+      "key": "showSeconds",
+      "label": "显示秒",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "caption",
+      "label": "底部文字",
+      "type": "string",
+      "default": ""
+    }
+  ]
+}

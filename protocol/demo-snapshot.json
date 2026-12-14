@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "receivedAt": "2026-12-01T09:30:00+08:00",
+  "demo": true,
+  "usage": {
+    "source": "演示数据（非账户用量）",
+    "scope": "demo",
+    "collectedAt": "2026-12-01T09:30:00+08:00",
+    "sourceLastEventAt": "2026-12-01T09:30:00+08:00",
+    "freshness": "cached",
+    "period": "today",
+    "timeZone": "Asia/Shanghai",
+    "requests": 42,
+    "inputTokens": 86400,
+    "outputTokens": 18360,
+    "cacheReadTokens": 210000,
+    "cacheWriteTokens": 12000,
+    "totalTokens": 326760,
+    "costUsd": "1.28",
+    "estimatedCost": true,
+    "models": [
+      {
+        "model": "example-model",
+        "requests": 42,
+        "totalTokens": 326760,
+        "costUsd": "1.28"
+      }
+    ],
+    "daily": [
+      {
+        "date": "2026-11-25",
+        "requests": 8,
+        "totalTokens": 40000,
+        "costUsd": null
+      },
+      {
+        "date": "2026-11-26",
+        "requests": 11,
+        "totalTokens": 61000,
+        "costUsd": null
+      },
+      {
+        "date": "2026-11-27",
+        "requests": 14,
+        "totalTokens": 82000,
+        "costUsd": null
+      },
+      {
+        "date": "2026-11-28",
+        "requests": 17,
+        "totalTokens": 103000,
+        "costUsd": null
+      },
+      {
+        "date": "2026-11-29",
+        "requests": 20,
+        "totalTokens": 124000,
+        "costUsd": null
+      },
+      {
+        "date": "2026-11-30",
+        "requests": 23,
+        "totalTokens": 145000,
+        "costUsd": null
+      }
+    ],
+    "warnings": [
+      "示例数据，仅用于界面预览。"
+    ]
+  },
+  "conversations": [
+    {
+      "id": "demo-1",
+      "app": "演示",
+      "title": "为桌面做一张属于自己的卡片",
+      "updatedAt": "2026-12-01T09:30:00+08:00",
+      "model": "example-model"
+    },
+    {
+      "id": "demo-2",
+      "app": "演示",
+      "title": "整理今天的灵感",
+      "updatedAt": "2026-12-01T09:30:00+08:00"
+    }
+  ],
+  "stocks": [
+    {
+      "symbol": "DEMO",
+      "name": "演示行情",
+      "currency": "USD",
+      "price": 123.45,
+      "changePercent": 1.2,
+      "history": [
+        120,
+        121,
+        120.8,
+        122,
+        121.4,
+        122.8,
+        123.45
+      ],
+      "updatedAt": "2026-12-01T09:30:00+08:00",
+      "freshness": "cached"
+    }
+  ],
+  "audio": {
+    "available": true,
+    "rms": 0.3,
+    "peak": 0.64,
+    "bands": [
+      0.1,
+      0.2,
+      0.4,
+      0.6,
+      0.44,
+      0.36,
+      0.25,
+      0.28,
+      0.43,
+      0.34,
+      0.2,
+      0.13,
+      0.1,
+      0.09,
+      0.06,
+      0.03
+    ],
+    "updatedAt": "2026-12-01T09:30:00+08:00",
+    "source": "演示波形（非麦克风）"
+  },
+  "system": {
+    "cpuPercent": 24,
+    "memoryUsedMb": 36,
+    "memoryTotalMb": 128,
+    "temperatureC": 42,
+    "uptimeSeconds": 7200,
+    "ipAddress": "192.0.2.113"
+  }
+}

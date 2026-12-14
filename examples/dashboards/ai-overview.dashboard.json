@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "board": {
+    "id": "ai-overview",
+    "name": "AI 用量",
+    "description": "本机工具的实际用量记录",
+    "columns": 12,
+    "filter": {
+      "from": null,
+      "to": null,
+      "providers": [],
+      "models": [],
+      "granularity": "day"
+    },
+    "widgets": [
+      {
+        "id": "usage-tokens",
+        "kind": "metric",
+        "title": "总 Token",
+        "layout": {
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "totalTokens"
+        },
+        "options": {
+          "format": "tokens"
+        }
+      },
+      {
+        "id": "usage-requests",
+        "kind": "metric",
+        "title": "请求次数",
+        "layout": {
+          "x": 3,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "requests"
+        },
+        "options": {
+          "format": "number"
+        }
+      },
+      {
+        "id": "usage-cache",
+        "kind": "metric",
+        "title": "缓存读取",
+        "layout": {
+          "x": 6,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "cacheReadTokens"
+        },
+        "options": {
+          "format": "tokens"
+        }
+      },
+      {
+        "id": "usage-cost",
+        "kind": "metric",
+        "title": "记录费用",
+        "layout": {
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "costUsd"
+        },
+        "options": {
+          "format": "usd"
+        }
+      },
+      {
+        "id": "usage-trend",
+        "kind": "trend",
+        "title": "用量趋势",
+        "layout": {
+          "x": 0,
+          "y": 2,
+          "w": 8,
+          "h": 4
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "totalTokens"
+        },
+        "options": {
+          "style": "line"
+        }
+      },
+      {
+        "id": "usage-breakdown",
+        "kind": "breakdown",
+        "title": "Token 构成",
+        "layout": {
+          "x": 8,
+          "y": 2,
+          "w": 4,
+          "h": 4
+        },
+        "binding": {
+          "source": "usage"
+        },
+        "options": {}
+      },
+      {
+        "id": "usage-models",
+        "kind": "table",
+        "title": "模型明细",
+        "layout": {
+          "x": 0,
+          "y": 6,
+          "w": 8,
+          "h": 4
+        },
+        "binding": {
+          "source": "usage"
+        },
+        "options": {
+          "groupBy": "model",
+          "rows": 8
+        }
+      },
+      {
+        "id": "usage-providers",
+        "kind": "table",
+        "title": "工具分布",
+        "layout": {
+          "x": 8,
+          "y": 6,
+          "w": 4,
+          "h": 4
+        },
+        "binding": {
+          "source": "usage"
+        },
+        "options": {
+          "groupBy": "tool",
+          "rows": 8
+        }
+      }
+    ]
+  }
+}

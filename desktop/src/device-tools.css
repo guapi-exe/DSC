@@ -1,0 +1,79 @@
+.device-tools { display:grid; gap:16px; }
+.device-tools section,.device-connect,.device-tools .panel { min-width:0; }
+.device-tools h2,.device-connect h3 { margin:0; color:var(--ink); font-size:16px; font-weight:650; }
+.device-tools h3 { margin:0; color:var(--ink); font-size:14px; font-weight:600; }
+.device-tool-panel { padding:clamp(16px,2vw,26px); border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); }
+.device-tool-header,.device-tool-row,.device-scan-row,.device-connect-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.device-tool-header { flex-wrap:wrap; gap:8px 16px; margin-bottom:16px; }
+.device-tool-header > div,.device-scan-row > div,.device-tool-row > div { min-width:0; }
+.device-tool-header p,.device-tools small,.device-connect small,.device-tool-help { color:var(--muted); font-size:12px; }
+.device-tool-header p,.device-tool-help { margin:4px 0 0; line-height:1.55; }
+.device-tool-row { flex-wrap:wrap; padding:12px 0; border-top:1px solid var(--border); }
+.device-tool-row:last-child { padding-bottom:0; }
+.device-tool-row strong,.device-scan-row strong { display:block; font-size:14px; font-weight:600; }
+.device-tool-row small,.device-scan-row small { display:block; margin-top:3px; overflow-wrap:anywhere; }
+.device-tools .text-button { white-space:nowrap; }
+.device-tool-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.device-tool-metadata { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:16px; margin:0; }
+.device-tool-metadata dt { color:var(--muted); font-size:12px; }
+.device-tool-metadata dd { margin:5px 0 0; color:var(--ink); font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.device-tool-details { margin-top:14px; }
+.device-tool-details summary { cursor:pointer; font-size:13px; color:var(--muted); }
+.device-skill-editor { min-height:270px; font:13px/1.6 Consolas,monospace; }
+.device-tool-data { display:grid; gap:9px; margin:0; }
+.device-tool-data > div { display:grid; grid-template-columns:80px minmax(0,1fr); gap:12px; }
+.device-tool-data dt { font-size:12px; color:var(--muted); }
+.device-tool-data dd { margin:0; overflow-wrap:anywhere; font-size:13px; }
+.device-terminal-frame { position:relative; overflow:hidden; height:clamp(288px,54vh,650px); border:1px solid var(--border); border-radius:var(--radius); background:#1c1c1e; }
+.device-terminal-emulator { position:absolute; inset:12px 8px 12px 12px; }
+.device-terminal-idle { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; padding:18px; text-align:center; background:#1c1c1e; color:#c9c9cb; font-size:13px; }
+.device-import .device-tool-row:first-child { padding-top:0; border-top:0; }
+.device-import .device-tool-row > div { flex:1 1 180px; }
+.device-tool-note p { margin:4px 0; }
+.device-tool-panel .device-update-storage { margin-top:16px; }
+.device-tool-metadata dd.device-identifier { font:13px/1.7 Consolas,monospace; user-select:all; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.device-tool-metadata > div { min-width:0; }
+.device-tool-code { margin:12px 0; padding:12px 14px; max-height:320px; overflow:auto; background:var(--soft); color:var(--ink); font:12px/1.65 Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--border); border-radius:7px; }
+.device-tool-note { margin:0; padding:10px 12px; border-left:2px solid var(--control); color:var(--muted); background:var(--soft); font-size:13px; overflow-wrap:anywhere; }
+.device-tool-state { display:flex; align-items:flex-start; gap:10px; color:var(--muted); font-size:13px; }
+.device-tool-state svg { flex:none; margin-top:2px; }
+.device-connect { display:grid; gap:16px; }
+.device-connect-head h3 { font-size:14px; }
+.device-scan-list { max-height:240px; overflow:auto; }
+.device-scan-row { padding:11px 0; border-bottom:1px solid var(--border); }
+.device-scan-row:last-child { border-bottom:0; }
+.device-scan-row > svg { flex:none; color:var(--muted); }
+.device-scan-row > div { flex:1; }
+.device-connect summary { padding:6px 0; cursor:pointer; color:var(--muted); font-size:13px; }
+.device-advanced,.device-pair { display:grid; gap:12px; }
+.device-advanced { margin-top:10px; }
+.device-pair .device-code { width:13ch; text-align:center; font:600 22px/1.4 Consolas,monospace; letter-spacing:.28em; padding:6px 8px; }
+.device-connect .modal-actions { margin-top:0; }
+.device-ai-layout,.device-update-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+@media(max-width:1000px) { .device-ai-layout,.device-update-layout { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:550px) { .device-scan-row,.device-tool-row { flex-wrap:wrap; } }
+.console-page .console-workspace { min-height:300px; height:calc(100dvh - 166px); }
+main:has(.demo-banner) .console-workspace { height:calc(100dvh - 226px); }
+.console-footer { display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 14px; padding:7px 2px 0; color:var(--muted); font-size:12px; }
+.console-footer > span { display:inline-flex; align-items:center; gap:6px; }
+.console-footer i { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--control); }
+.console-footer i[data-live=true] { background:var(--online); }
+.console-sessions { display:inline-flex; align-items:center; padding:3px; gap:2px; border:1px solid var(--border); border-radius:7px; background:var(--soft); }
+.console-sessions button { padding:4px 11px; min-height:28px; border:1px solid transparent; border-radius:4px; background:transparent; color:var(--muted); font:12px Consolas,monospace; cursor:pointer; }
+.console-sessions button[aria-pressed=true] { border-color:var(--control); color:var(--ink); background:var(--panel); }
+.firmware-digest { display:grid; gap:6px; padding:12px; border:1px solid var(--border); border-radius:7px; background:var(--soft); }
+.firmware-digest > div { display:flex; align-items:center; gap:6px; color:var(--online); }
+.firmware-digest strong { font-size:13px; }
+.firmware-digest code { color:var(--ink); font:12px/1.6 Consolas,monospace; overflow-wrap:anywhere; user-select:all; }
+.firmware-digest small { color:var(--muted); font-size:12px; white-space:pre-line; overflow-wrap:anywhere; }
+.firmware-digest progress { width:100%; height:5px; accent-color:var(--ink); }
+.firmware-digest.failed strong { color:var(--danger); }
+.firmware-digest dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 10px; margin:0; }
+.firmware-digest dt,.firmware-digest dd { margin:0; }
+.firmware-digest dt { color:var(--muted); font-size:12px; line-height:1.6; }
+
+
+/* A single, stable apply action for device drafts. */
+.sync-device { position:relative; }
+.sync-pending-dot { display:inline-block; flex:none; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.sync-device.has-changes { box-shadow:0 0 0 1px var(--border); }

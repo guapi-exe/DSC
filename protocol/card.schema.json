@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://t113-desk.local/card.schema.json",
+  "title": "T113 Desk card manifest v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "version",
+    "description",
+    "author",
+    "category",
+    "icon",
+    "accent",
+    "entry",
+    "refreshMs",
+    "permissions",
+    "settings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,47}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "category": {
+      "enum": [
+        "utility",
+        "ai",
+        "finance",
+        "audio",
+        "custom"
+      ]
+    },
+    "icon": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "accent": {
+      "type": "string",
+      "pattern": "^#[a-fA-F0-9]{6}$"
+    },
+    "entry": {
+      "const": "card.lua"
+    },
+    "refreshMs": {
+      "type": "integer",
+      "minimum": 33,
+      "maximum": 86400000
+    },
+    "surfaces": {
+      "type": "array",
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "preview",
+          "detail"
+        ]
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "clock",
+          "clock.control",
+          "ai.usage",
+          "conversations.summary",
+          "stocks.quote",
+          "audio.level",
+          "system.info",
+          "storage.state",
+          "notes.local",
+          "printer.local"
+        ]
+      }
+    },
+    "settings": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "number",
+              "boolean",
+              "select"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

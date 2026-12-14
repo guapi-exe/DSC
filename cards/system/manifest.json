@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "system",
+  "name": "设备状态",
+  "version": "2.0.0",
+  "description": "显示本机资源、最近 60 秒 CPU 趋势及存储状态。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "Activity",
+  "accent": "#A4A4A7",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "surfaces": ["preview", "detail"],
+  "permissions": [
+    "system.info",
+    "storage.state"
+  ],
+  "settings": []
+}

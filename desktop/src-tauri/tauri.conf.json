@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DSC",
+  "version": "0.9.1-preview.1",
+  "identifier": "io.t113.desk",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "dragDropEnabled": false,
+        "visible": false,
+        "title": "DSC",
+        "width": 1234,
+        "height": 721,
+        "center": true,
+        "minWidth": 1060,
+        "minHeight": 720,
+        "backgroundColor": "#F7F8FA"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost; font-src 'self' data:; object-src 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "useLocalToolsDir": true,
+    "targets": "all",
+    "resources": {
+      "../../cards/": "cards/",
+      "../../vendor/whale-on-desk/LICENSE": "licenses/whale-on-desk-LICENSE.txt",
+      "../../vendor/cortico-reference/LICENSE": "licenses/Cortico-MIT.txt",
+      "../../licenses/tool-icons/": "licenses/tool-icons/"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    },
+    "category": "Utilities",
+    "shortDescription": "DSC 桌面屏管理与卡片工作台",
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}
