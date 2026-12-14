@@ -14,15 +14,17 @@ pub struct DesktopUpdate {
     version: Option<String>,
     can_install: bool,
 }
-fn configured(app: &AppHandle) -> bool {
-    let key = app
-        .config()
+pub(crate) fn has_signing_key(config: &tauri::Config) -> bool {
+    let key = config
         .plugins
         .0
         .get("updater")
         .and_then(|v| v.get("pubkey"))
         .and_then(|v| v.as_str());
     key.is_some_and(|k| !k.trim().is_empty())
+}
+fn configured(app: &AppHandle) -> bool {
+    has_signing_key(app.config())
         && (!cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some())
 }
 async fn candidate(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>> {

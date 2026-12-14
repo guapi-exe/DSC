@@ -1207,7 +1207,7 @@ pub fn run() {
         let hash = app_settings::namespace_hash(Path::new(&path));
         context.config_mut().identifier = format!("io.t113.desk.test.{}", &hash[..16]);
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if args.iter().any(|a| a == "--show") || !args.iter().any(|a| a == "--background") {
                 let _ = tray::show(app);
@@ -1237,9 +1237,15 @@ pub fn run() {
                 }
             }
         })
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
+        .plugin(tauri_plugin_dialog::init());
+    // The plugin deserializes its configuration during setup. A manual-update
+    // build has no keys or endpoints and must never initialize it with null.
+    let builder = if desktop_update::has_signing_key(context.config()) {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
+    builder.setup(|app| {
             let data_dir = resolve_data_dir().map_err(std::io::Error::other)?;
             app.manage(ShutdownState::default());
             let dev_cards = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cards");
