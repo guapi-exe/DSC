@@ -896,7 +896,7 @@ mod protocol_tests {
             }
         }
 
-        let listener = TcpListener::bind("127.0.0.2:8883").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:8883").unwrap();
         let (config, pin) = mock_certificate();
         let (replacement, _) = mock_certificate();
         let config_dir = tempfile::tempdir().unwrap();
@@ -927,8 +927,7 @@ mod protocol_tests {
         runtime.block_on(async {
             let vault = Arc::new(Vault::default());
             let manager = PrinterManager::with_vault(config_dir.path(), vault.clone()).unwrap();
-            let mut requested = profile("ff".repeat(32));
-            requested.address = "127.0.0.2".into();
+            let requested = profile("ff".repeat(32));
             let saved = manager.save(requested, Some("test-secret".into())).await.unwrap();
             assert!(saved.printers[0].profile.certificate_fingerprint.is_empty());
             let paired = manager.refresh(Some("printer-test")).await.unwrap();

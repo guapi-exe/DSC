@@ -94,6 +94,15 @@ pub fn namespace_hash(path: &Path) -> String {
     };
     let canonical = crate::data_root::normalize(path, &std::env::current_dir().unwrap_or_default())
         .unwrap_or(absolute);
+    // Resolve existing ancestors for the identity only. MCP paths must keep
+    // their portable spelling when a new data directory has not been created.
+    let canonical = canonical.ancestors().find_map(|ancestor| {
+        let mut existing = std::fs::canonicalize(ancestor).ok()?;
+        for part in canonical.strip_prefix(ancestor).ok()?.components() {
+            existing.push(part.as_os_str());
+        }
+        Some(existing)
+    }).unwrap_or(canonical);
     let key = canonical.to_string_lossy().to_string();
     #[cfg(windows)]
     let key = key
