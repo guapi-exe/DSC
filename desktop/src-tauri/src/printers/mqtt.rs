@@ -1030,13 +1030,17 @@ mod protocol_tests {
                 Ok(1)
             }
         }
-        let start = Instant::now();
+        let mut slow = Slow(0);
+        let deadline = Instant::now() + Duration::from_millis(70);
         assert!(read_packet(&mut DeadlineIo {
-            io: &mut Slow(0),
-            deadline: start + Duration::from_millis(70)
+            io: &mut slow,
+            deadline,
         })
         .is_err());
-        assert!(start.elapsed() < Duration::from_millis(150));
+        // At 20 ms per byte at most four reads can start before the deadline.
+        // A busy runner may resume a sleeping thread well past that deadline.
+        assert!(Instant::now() >= deadline);
+        assert!(slow.0 <= 4, "read {} bytes past the budget", slow.0);
         assert!(read_packet(&mut std::io::Cursor::new(vec![
             0x30, 0xff, 0xff, 0xff, 0x7f
         ]))
