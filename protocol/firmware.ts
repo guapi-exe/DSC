@@ -30,7 +30,7 @@ export interface FirmwarePackage {
   warnings: string[];
 }
 export interface FirmwareSourceConfig {
-  url: string | null; // HTTPS catalogue envelope. Default null.
+  url: string | null; // HTTPS catalogue envelope. Null explicitly disables updates.
   publicKeyHex: string | null; // 32-byte Ed25519 public key, 64 hex characters.
   channel: string; // Default stable. Changes reset the local catalogue checkpoint.
 }
@@ -50,6 +50,8 @@ export interface FirmwareCloudCheck {
   warning: string | null;
 }
 export interface FirmwareWorkspace {
+  officialSources: FirmwareSourceConfig[]; // Native trust anchors, including both DSC hosts.
+  updateId: string | null; // Pseudonymous identifier for the selected real screen.
   packages: FirmwarePackage[];
   source: FirmwareSourceConfig;
   cloud: FirmwareCloudCheck;
@@ -117,7 +119,8 @@ export interface FirmwareJob {
  * import_firmware_package({archivePath, manifestPath?})
  * export_firmware_package({packageId, destination})
  * save_firmware_source({config})
- * check_firmware_cloud({})
+ * check_firmware_cloud({betaCode?}) // transient; never include a grant in the URL or saved settings.
+ * download_firmware({releaseId, catalogueSha256, betaCode?})
  * get_device_firmware_status({packageId?}) -> DeviceFirmwareCapabilities
  * stage_device_firmware({packageId}) -> FirmwareJob immediately, upload runs in background
  * get_device_firmware_job({jobId}) -> FirmwareJob

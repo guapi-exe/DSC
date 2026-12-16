@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, FileUp, RefreshCw, Settings2 } from 'lucide-react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type { DeviceFirmwareCapabilities as DeviceUpdate, FirmwareJob as Job, FirmwareCloudCheck, FirmwareExport, FirmwarePackage, FirmwareSourceConfig, FirmwareWorkspace } from '../../../protocol/firmware';
@@ -27,6 +27,13 @@ function checkFailure(e:unknown):Extract<Verification,{message:string}>{
   if(mismatch && hashes)return {phase:'mismatch',message,digests:{actual:hashes[1],expected:hashes[2]}};
   return {phase:mismatch?'mismatch':'invalid',message};
 }
+
+const disabledSource:FirmwareSourceConfig={url:null,publicKeyHex:null,channel:'stable'};
+function officialSource(workspace:FirmwareWorkspace | null, source?:FirmwareSourceConfig|null) {
+  return workspace?.officialSources.find(s=>s.url===source?.url && s.publicKeyHex===source.publicKeyHex && s.channel===source.channel);
+}
+const hostOf=(s:FirmwareSourceConfig)=>new URL(s.url!).hostname;
+const channelName=(id:string)=>id==='stable'?'稳定版':id==='beta'?'内测版':id;
 
 export default function DeviceFirmware() {
   const {app,notify,holdNavigation,connect} = useDesk();
@@ -83,6 +90,14 @@ export default function DeviceFirmware() {
   const [verification,setVerification]=useState<Verification>({phase:'idle'});
   const inspection=verification.phase==='verified'?verification.value:null;
   const [draft,setDraft]=useState<FirmwareSourceConfig | null>(null);
+  const [betaCode,setBetaCode]=useState('');
+  const [custom,setCustom]=useState(false);
+  const [checkedBeta,setCheckedBeta]=useState(false);
+  const official=officialSource(workspace,workspace?.source);
+  const beta=official?.channel==='beta';
+  const draftOfficial=officialSource(workspace,draft);
+  const canCheck=!!workspace?.source.url && !!workspace.source.publicKeyHex && (!official || !!workspace.updateId) && (!beta || !!betaCode.trim());
+  const resetCode=()=>{setBetaCode('');setCheckedBeta(false);};
   const [detail,setDetail]=useState<FirmwarePackage | null>(null);
   const [eligibility,setEligibility]=useState<{id:string; caps:DeviceUpdate} | null>(null);
   const [eligibilityError,setEligibilityError]=useState('');
@@ -97,9 +112,26 @@ export default function DeviceFirmware() {
     }
     return ()=>{active=false;};
   },[detail,deviceKey,connected,deviceRevision]);
-  const load=useCallback(async()=>setWorkspace(await command<FirmwareWorkspace>('get_firmware_workspace')),[]);
-  useEffect(()=>{if(desktopRuntime)void load().catch(e=>setError(errorText(e)));},[load]);
+  const requestId=useRef(0);
+  const load=useCallback(async()=>{
+    const id=++requestId.current;
+    const next=await command<FirmwareWorkspace>('get_firmware_workspace');
+    if(id===requestId.current)setWorkspace(next);
+  },[]);
+  useEffect(()=>{
+    setWorkspace(null);resetCode();setDraft(null);
+    if(desktopRuntime)void load().catch(e=>setError(errorText(e)));
+    return ()=>{requestId.current++;};
+  },[load,deviceKey,connected]);
   const run=async(action:()=>Promise<void>)=>{const release=holdNavigation();setBusy(true);setError('');try{await action();}catch(e){setError(errorText(e));}finally{setBusy(false);release();}};
+  const checkCloud=()=>run(async()=>{
+    const id=++requestId.current;
+    setCheckedBeta(false);
+    const cloud=await command<FirmwareCloudCheck>('check_firmware_cloud',{betaCode:beta?betaCode.trim():null});
+    if(id!==requestId.current)return;
+    setCheckedBeta(beta && cloud.status==='verified');
+    setWorkspace(w=>w && {...w,cloud});
+  });
   const selectFile=async(kind:'archive'|'manifest')=>{
     const path=await open({directory:false,multiple:false,title:kind==='archive'?'选择固件包或系统镜像':'选择固件清单',...(kind==='manifest'?{filters:[{name:'JSON 清单',extensions:['json']}]}:{})});
     if(!path)return;
@@ -140,41 +172,84 @@ export default function DeviceFirmware() {
   return <div className="device-tools"><PageActions><button className="button" disabled={!desktopRuntime||busy} onClick={()=>void run(async()=>{await load();setDeviceRevision(n=>n+1);})}><RefreshCw size={15}/>刷新</button></PageActions>
     {!draft && !importing && !detail && dialogError}
     <section className="device-tool-panel"><div className="device-tool-header"><div><h2>当前设备</h2><p>{connected ? app.device.name : desktopRuntime && app.demoMode ? '退出演示模式后可读取设备版本。' : '连接设备后读取当前版本。'}</p></div>{!app.device.connected && desktopRuntime && !app.demoMode && <button className="button" onClick={connect}>连接设备</button>}</div>
-      <dl className="device-tool-metadata"><div><dt>固件版本</dt><dd>{connected ? app.device.firmwareVersion || '设备未提供' : '—'}</dd></div><div><dt>卡片运行时</dt><dd>{connected ? device?.installedVersion || app.device.runtimeVersion || '设备未提供' : '—'}</dd></div><div><dt>更新卷可用</dt><dd>{storageKnown && device ? sizes(device.availableBytes) : '—'}</dd></div></dl>{connected&&<p className="device-tool-help">{device?.protectedCore===true?'核心保护已启用 · 设备验签与解密':device?.protectedCore===false?'开发版 · 未启用核心保护，无法安装加密核心':'尚未确认核心保护状态'}</p>}<details className="desk-disclosure"><summary>设备标识</summary><code>{connected ? app.device.id || '设备未提供' : '—'}</code></details>{deviceError && <p className="device-tool-help" role="status">{deviceError}</p>}{device?.reason && <p className="device-tool-help">{device.reason}</p>}{temporary && <p className="device-tool-note device-update-storage">当前为临时运行目录，断电后不保留更新。</p>}</section>
+      <dl className="device-tool-metadata"><div><dt>固件版本</dt><dd>{connected ? app.device.firmwareVersion || '设备未提供' : '—'}</dd></div><div><dt>卡片运行时</dt><dd>{connected ? device?.installedVersion || app.device.runtimeVersion || '设备未提供' : '—'}</dd></div><div><dt>更新卷可用</dt><dd>{storageKnown && device ? sizes(device.availableBytes) : '—'}</dd></div></dl>{connected&&<p className="device-tool-help">{device?.protectedCore===true?'核心保护已启用 · 设备验签与解密':device?.protectedCore===false?'开发版 · 未启用核心保护，无法安装加密核心':'尚未确认核心保护状态'}</p>}<details className="desk-disclosure"><summary>设备标识</summary><code>{connected ? app.device.id || '设备未提供' : '—'}</code>{workspace?.updateId && <p>更新编号　<code>{workspace.updateId}</code></p>}</details>{deviceError && <p className="device-tool-help" role="status">{deviceError}</p>}{device?.reason && <p className="device-tool-help">{device.reason}</p>}{temporary && <p className="device-tool-note device-update-storage">当前为临时运行目录，断电后不保留更新。</p>}</section>
     {(jobId || job) && <section className="device-tool-panel"><div className="device-tool-header"><div><h2>设备更新任务</h2><p>{job ? (job.state==='ready' && (job.activationRequested || activationAttempt===job.jobId) ? '已请求应用，等待设备状态' : jobLabels[job.state]) : connected ? '正在读取任务' : '连接原设备后可继续查看进度'}</p></div>
       {job?.state==='ready' && <button className="button primary" disabled={busy||!canActivate} onClick={()=>{setError('');setActivating(true);}}>应用运行包</button>}</div>
       {job?.state==='uploading' && <p className="device-tool-help">已发送 {sizes(job.bytesSent)} / {sizes(job.totalBytes)}</p>}
       {job?.message && <p className="device-tool-help">{job.message}</p>}{jobError && <p className="inline-error" role="alert">{jobError}</p>}
       {typeof job?.progress==='number' && Number.isFinite(job.progress) && <progress aria-label="设备更新进度" max={100} value={job.progress}/>}</section>}
     {!workspace ? <p className="device-tool-note">{!desktopRuntime?'通过桌面应用管理本机固件包和更新源。':error?'暂时无法读取固件库。':'正在读取固件库…'}</p> : <>
-    <section className="device-tool-panel"><div className="device-tool-header"><div><h2>本机固件库</h2><p>从磁盘选择固件，核对型号、版本和清单后导入。</p></div><button className="button primary" disabled={busy} onClick={()=>{setArchive('');setManifest('');setVerification({phase:'idle'});setError('');setImporting(true);}}><FileUp size={15}/>导入固件包</button></div>
-      {workspace.packages.length ? workspace.packages.map(p=><div className="device-tool-row" key={p.id}><div><strong>{p.version || p.archiveName}</strong><small>{summarize(p)}</small></div><div className="device-tool-actions"><button className="button" disabled={busy} onClick={()=>{setError('');setDetail(p);}}>查看详情</button><button className="text-button" disabled={busy} onClick={()=>void run(()=>exportPackage(p))}>导出</button></div></div>) : <p className="device-tool-note">本机固件库为空。</p>}</section>
-    <details className="device-tool-panel desk-firmware-source" open><summary><strong>云端固件</strong><span>{cloudState[workspace.cloud.status]}{workspace.cloud.checkedAt && ' · '+formatDate(workspace.cloud.checkedAt)}</span></summary>
-      <div className="device-tool-actions"><button className="button" disabled={busy} onClick={()=>{setError('');setDraft({...workspace.source});}}><Settings2 size={15}/>设置更新源</button>
-      <button className="button" disabled={busy || !workspace.source.url || !workspace.source.publicKeyHex} onClick={()=>void run(async()=>{
-        const cloud=await command<FirmwareCloudCheck>('check_firmware_cloud');setWorkspace(w=>w && {...w,cloud});
-      })}><RefreshCw size={15}/>检查更新</button></div>
-      {workspace.cloud.warning && workspace.cloud.status!=='unconfigured' && <p className="device-tool-note">{workspace.cloud.warning}</p>}
-      {workspace.source.url ? <><p className="device-tool-help">{workspace.source.channel} · {workspace.source.url}</p>
-        {workspace.cloud.status==='verified' && (!workspace.cloud.releases.length?<p className="device-tool-note">当前目录暂无发布版本。</p>:workspace.cloud.releases.map(r=><div key={r.id} className="device-tool-row"><div><strong>{r.version}</strong><small>{r.targetModel} · {modeNames[r.payloadMode]} · {sizes(r.archiveBytes)}</small></div>{r.kind!=='device-runtime'||r.payloadMode!=='delta'||r.archiveBytes>8388608?<span className="tag">请使用离线安装包</span>:
+    <section className="device-tool-panel desk-firmware-source">
+      <div className="device-tool-header"><div><h2>云端固件</h2>
+        <p>{official?'DSC 官方 · '+channelName(official.channel):workspace.source.url?'自定义 · '+workspace.source.channel:'已关闭'}
+          {workspace.source.url && '　'+(beta && !checkedBeta?'需内测授权':cloudState[workspace.cloud.status])}
+          {workspace.cloud.checkedAt && (!beta || checkedBeta) && ' · '+formatDate(workspace.cloud.checkedAt)}</p>
+      </div><div className="device-tool-actions">
+        <button className="button" disabled={busy} onClick={()=>{setError('');setCustom(!!workspace.source.url&&!official);setDraft({...workspace.source});}}><Settings2 size={15}/>更新源</button>
+        <button className="button primary" disabled={busy||!canCheck} onClick={()=>void checkCloud()}><RefreshCw size={15}/>检查更新</button>
+      </div></div>
+      {official && !workspace.updateId && <p className="device-tool-help">连接已配对的屏幕后，可检查这台设备的更新。</p>}
+      {beta && workspace.updateId && <div className="device-tool-row"><div>
+        <strong>内测授权</strong><small>更新编号　<code>{workspace.updateId}</code></small>
+      </div><div className="device-tool-actions">
+        <input type="password" aria-label="内测授权码" placeholder="粘贴授权码，仅本次使用" spellCheck={false} autoComplete="off" disabled={busy}
+          value={betaCode} onChange={e=>{setBetaCode(e.target.value);setCheckedBeta(false);}} onKeyDown={e=>{if(e.key==='Enter' && canCheck && !busy)void checkCloud();}}/>
+        {betaCode && <button type="button" disabled={busy} className="text-button" onClick={resetCode}>清除</button>}
+      </div></div>}
+      {workspace.cloud.warning && workspace.cloud.status!=='unconfigured' && (!beta || betaCode) && <p role="status" className="device-tool-note">{workspace.cloud.warning}</p>}
+      {workspace.source.url && workspace.cloud.status==='verified' && (!beta || checkedBeta) && (!workspace.cloud.releases.length?
+        <p className="device-tool-note">{official?'这台屏幕暂无已发布的'+channelName(official.channel)+'固件。':'当前目录暂无发布版本。'}</p>:
+        workspace.cloud.releases.map(r=><div key={r.id} className="device-tool-row"><div><strong>{r.version}</strong><small>{r.targetModel} · {modeNames[r.payloadMode]} · {sizes(r.archiveBytes)}</small></div>
+          {r.kind!=='device-runtime'||r.payloadMode!=='delta'||r.archiveBytes>8388608?<span className="tag">请使用离线安装包</span>:
           <div className="device-tool-actions">{r.baseVersion&&<small>需要 {r.baseVersion}</small>}
-          <button type="button" className="button" disabled={busy||!workspace.cloud.catalogueSha256} onClick={()=>void run(async()=>{
+          <button type="button" className="button" disabled={busy||!canCheck||!workspace.cloud.catalogueSha256} onClick={()=>void run(async()=>{
             setDownloading(r.id);
             try{
-              const pkg=await command<FirmwarePackage>('download_firmware',{releaseId:r.id,catalogueSha256:workspace.cloud.catalogueSha256});
+              const pkg=await command<FirmwarePackage>('download_firmware',{releaseId:r.id,catalogueSha256:workspace.cloud.catalogueSha256,betaCode:beta?betaCode.trim():null});
               await load(); setDetail(pkg);
-            }catch(e){await load().catch(()=>undefined);throw e;}
+            }catch(e){setCheckedBeta(false);await load().catch(()=>undefined);throw e;}
             finally{setDownloading(null);}
-          })}><Download size={15}/>{downloading===r.id?'下载并校验中…':'下载并验证'}</button></div>}</div>))}</> : <p className="device-tool-note">添加提供方的 HTTPS 目录地址和签名公钥后，可检查已发布版本。</p>}</details></>}
+          })}><Download size={15}/>{downloading===r.id?'下载并校验中…':'下载并验证'}</button></div>}</div>))}
+    </section>
+    <section className="device-tool-panel"><div className="device-tool-header"><div><h2>本机固件库</h2><p>从磁盘选择固件，核对型号、版本和清单后导入。</p></div><button className="button primary" disabled={busy} onClick={()=>{setArchive('');setManifest('');setVerification({phase:'idle'});setError('');setImporting(true);}}><FileUp size={15}/>导入固件包</button></div>
+      {workspace.packages.length ? workspace.packages.map(p=><div className="device-tool-row" key={p.id}><div><strong>{p.version || p.archiveName}</strong><small>{summarize(p)}</small></div><div className="device-tool-actions"><button className="button" disabled={busy} onClick={()=>{setError('');setDetail(p);}}>查看详情</button><button className="text-button" disabled={busy} onClick={()=>void run(()=>exportPackage(p))}>导出</button></div></div>) : <p className="device-tool-note">本机固件库为空。</p>}</section></>}
     {activating && job && <Modal title="应用已传输的运行包？" subtitle={app.device.name} onClose={()=>{if(!busy)setActivating(false);}}><div className="form-body"><p>设备将切换运行时。应用期间终端和卡片画面可能暂时中断。</p>{dialogError}<div className="modal-actions"><button className="button" disabled={busy} onClick={()=>setActivating(false)}>取消</button><button className="button primary" disabled={busy || !canActivate} onClick={()=>void run(async()=>{
       if(!canActivate)return;
       setActivationAttempt(job.jobId);setActivating(false);
       const next=await command<Job>('activate_device_firmware',{jobId:job.jobId});track(next);
     })}>确认应用</button></div></div></Modal>}
-    {draft && <Modal title="更新源设置" subtitle="使用发布方提供的目录地址、渠道与 Ed25519 公钥。" onClose={()=>{if(!busy)setDraft(null);}}><form className="form-body" onSubmit={e=>{e.preventDefault();void run(async()=>{const config={url:draft.url?.trim()||null,publicKeyHex:draft.publicKeyHex?.trim()||null,channel:draft.channel.trim()};setWorkspace(await command<FirmwareWorkspace>('save_firmware_source',{config}));setDraft(null);notify('更新源设置已保存。','success');});}}>
-      <label className="field-label">目录地址<input type="url" pattern="https://.+" value={draft.url || ''} placeholder="https://…" onChange={e=>setDraft({...draft,url:e.target.value})}/></label>
-      <label className="field-label">签名公钥<input value={draft.publicKeyHex || ''} pattern="[0-9a-fA-F]{64}" required={!!draft.url} spellCheck={false} placeholder="64 个十六进制字符" onChange={e=>setDraft({...draft,publicKeyHex:e.target.value})}/></label>
-      <label className="field-label">更新渠道<input required value={draft.channel} onChange={e=>setDraft({...draft,channel:e.target.value})}/></label>
+    {draft && workspace && <Modal title="固件更新源" onClose={()=>{if(!busy)setDraft(null);}}><form className="form-body" onSubmit={e=>{e.preventDefault();void run(async()=>{
+      const config={url:draft.url?.trim()||null,publicKeyHex:draft.publicKeyHex?.trim()||null,channel:draft.channel.trim()};
+      const id=++requestId.current;
+      const saved=await command<FirmwareWorkspace>('save_firmware_source',{config});
+      if(id===requestId.current){setWorkspace(saved);setDraft(null);resetCode();}
+    });}}>
+      <div className="segmented" role="group" aria-label="固件更新源">
+        {['DSC 官方','自定义','关闭'].map((name,i)=>{
+          const active=custom?i===1:draftOfficial?i===0:i===2;
+          return <button type="button" key={name} aria-pressed={active} className={active?'selected':''} disabled={busy} onClick={()=>{
+            if(active)return;
+            setCustom(i===1);setDraft(i===0?official||workspace.officialSources[0]:i===1 && !official?workspace.source:disabledSource);
+          }}>{name}</button>;
+        })}
+      </div>
+      {!custom && draftOfficial && <>
+        <div className="settings-form-row"><span className="control-label">版本渠道</span><div className="segmented" role="group" aria-label="版本渠道">
+          {workspace.officialSources.filter(s=>hostOf(s)===hostOf(draftOfficial)).map(s=><button type="button" key={s.channel} className={s.channel===draft.channel?'selected':''} aria-pressed={s.channel===draft.channel} onClick={()=>setDraft(s)}>{channelName(s.channel)}</button>)}
+        </div></div>
+        <fieldset className="firmware-routes"><legend>下载地址</legend>
+          {workspace.officialSources.filter(s=>s.channel===draft.channel).map(s=><label key={s.url}>
+            <input type="radio" name="firmware-host" checked={s.url===draft.url} onChange={()=>setDraft(s)}/>{hostOf(s)}
+          </label>)}
+        </fieldset>
+        <p className="device-tool-help">{draft.channel==='beta'?'保存后，在固件页输入这台屏幕的内测授权码。':'检查更新时仅发送更新编号。下载后可手动安装。'}</p>
+      </>}
+      {custom && <>
+        <label className="field-label">目录地址<input type="url" required pattern="https://.+" value={draft.url || ''} placeholder="https://…" onChange={e=>setDraft({...draft,url:e.target.value})}/></label>
+        <label className="field-label">签名公钥<input value={draft.publicKeyHex || ''} pattern="[0-9a-fA-F]{64}" required spellCheck={false} placeholder="64 个十六进制字符" onChange={e=>setDraft({...draft,publicKeyHex:e.target.value})}/></label>
+        <label className="field-label">更新渠道<input required value={draft.channel} onChange={e=>setDraft({...draft,channel:e.target.value})}/></label>
+      </>}
+      {!custom && !draft.url && <p className="device-tool-help">关闭后仍可从本机导入固件包。</p>}
       {dialogError}<div className="modal-actions"><button className="button" type="button" disabled={busy} onClick={()=>setDraft(null)}>取消</button><button className="button primary" disabled={busy}>保存</button></div></form></Modal>}
     {importing && <Modal title="导入本机固件包" onClose={()=>{if(!busy)setImporting(false);}}><div className="form-body device-import">
       <div className="device-tool-row"><div><strong>固件文件</strong><small>{archive||'选择归档包或系统镜像'}</small></div><button className="button" disabled={busy} onClick={()=>void run(()=>selectFile('archive'))}>选择文件</button></div>

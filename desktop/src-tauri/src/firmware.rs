@@ -3,8 +3,8 @@
 #[path = "firmware_cloud.rs"]
 mod cloud;
 use chrono::{DateTime, Utc};
-pub use cloud::download as download_firmware;
 use cloud::verify_download;
+pub use cloud::{download as download_firmware, Access};
 use flate2::read::MultiGzDecoder;
 use ring::signature;
 use serde::{Deserialize, Serialize};
@@ -148,6 +148,8 @@ impl Default for FirmwareCloudCheck {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FirmwareWorkspace {
+    pub official_sources: Vec<FirmwareSourceConfig>,
+    pub update_id: Option<String>,
     pub packages: Vec<FirmwarePackage>,
     pub source: FirmwareSourceConfig,
     pub cloud: FirmwareCloudCheck,
@@ -796,7 +798,10 @@ fn source_state(root: &Path) -> Result<SourceState> {
     }
     let path = root_dir(root).join("source.json");
     if !path.exists() {
-        let mut state = SourceState::default();
+        let mut state = SourceState {
+            config: cloud::presets().remove(0),
+            cloud: cloud::pending(),
+        };
         if let (Some(url), Some(key)) = (
             option_env!("DSC_FIRMWARE_CATALOG_URL"),
             option_env!("DSC_FIRMWARE_PUBLIC_KEY"),
@@ -813,20 +818,22 @@ fn source_state(root: &Path) -> Result<SourceState> {
     }
     read_json(&path, MAX_CATALOG * 2)
 }
-pub fn get_firmware_workspace(root: &Path) -> Result<FirmwareWorkspace> {
-    let mut state = source_state(root)?;
-    if state.cloud.status == "verified"
-        && state
-            .cloud
+fn expire_cloud(cloud: &mut FirmwareCloudCheck) {
+    if cloud.status == "verified"
+        && cloud
             .expires_at
             .as_deref()
             .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
             .is_none_or(|expiry| expiry <= Utc::now())
     {
-        state.cloud.status = "stale".into();
-        state.cloud.releases.clear();
-        state.cloud.warning = Some("上次验证的云目录已过期，请重新检查".into());
+        cloud.status = "stale".into();
+        cloud.releases.clear();
+        cloud.warning = Some("上次验证的云目录已过期，请重新检查".into());
     }
+}
+pub fn get_firmware_workspace(root: &Path) -> Result<FirmwareWorkspace> {
+    let mut state = source_state(root)?;
+    expire_cloud(&mut state.cloud);
     let folder = root_dir(root).join("packages");
     let mut packages = Vec::new();
     if folder.exists() {
@@ -856,6 +863,8 @@ pub fn get_firmware_workspace(root: &Path) -> Result<FirmwareWorkspace> {
     }
     packages.sort_by(|a, b| b.imported_at.cmp(&a.imported_at).then(a.id.cmp(&b.id)));
     Ok(FirmwareWorkspace {
+        official_sources: cloud::presets(),
+        update_id: None,
         packages,
         source: state.config,
         cloud: state.cloud,
@@ -1268,7 +1277,7 @@ fn verify_catalog(
         warning: None,
     })
 }
-pub async fn check_firmware_cloud(root: &Path) -> Result<FirmwareCloudCheck> {
+pub async fn check_firmware_cloud(root: &Path, access: &Access) -> Result<FirmwareCloudCheck> {
     if CLOUD_BUSY
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
@@ -1276,7 +1285,7 @@ pub async fn check_firmware_cloud(root: &Path) -> Result<FirmwareCloudCheck> {
         return Err(err("固件云目录检查正在进行"));
     }
     let _cloud_guard = CloudGuard;
-    let old = source_state(root)?;
+    let old = access.state(root)?;
     validate_source(&old.config)?;
     let Some(url) = old.config.url.as_deref() else {
         return Ok(FirmwareCloudCheck::default());
@@ -1287,13 +1296,13 @@ pub async fn check_firmware_cloud(root: &Path) -> Result<FirmwareCloudCheck> {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| err("无法创建固件 HTTPS 客户端"))?;
-        let mut response = client
-            .get(url)
+        let mut response = access
+            .request(&client, &old.config, url)?
             .send()
             .await
             .map_err(|_| err("无法连接固件云源"))?;
-        if !response.status().is_success() {
-            return Err(err("固件云源返回非成功状态"));
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(cloud::status_error(&old.config, response.status()));
         }
         if response.content_length().is_some_and(|n| n > MAX_CATALOG) {
             return Err(err("固件云目录响应过大"));
@@ -1315,7 +1324,7 @@ pub async fn check_firmware_cloud(root: &Path) -> Result<FirmwareCloudCheck> {
     let _guard = MUTATION
         .try_lock()
         .map_err(|_| err("固件仓库正在更新，请重试云检查"))?;
-    let current = source_state(root)?;
+    let current = access.state(root)?;
     if current.config != old.config {
         return Err(err("检查期间云源配置发生变化，请重试"));
     }
@@ -1331,13 +1340,17 @@ pub async fn check_firmware_cloud(root: &Path) -> Result<FirmwareCloudCheck> {
             warning: Some(message),
         },
     };
-    write_json(
-        &root_dir(root).join("source.json"),
-        &SourceState {
-            config: current.config,
-            cloud: cloud.clone(),
-        },
-    )?;
+    if Access::official(&current.config) {
+        write_json(&access.checkpoint(root, &current.config)?, &cloud)?;
+    } else {
+        write_json(
+            &root_dir(root).join("source.json"),
+            &SourceState {
+                config: current.config,
+                cloud: cloud.clone(),
+            },
+        )?;
+    }
     Ok(cloud)
 }
 
@@ -1347,7 +1360,7 @@ mod tests {
     use flate2::{write::GzEncoder, Compression};
     use ring::signature::{Ed25519KeyPair, KeyPair};
     use serde_json::{json, Value};
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(super) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn arm() -> Vec<u8> {
         let mut value = vec![0u8; 64];
@@ -1699,9 +1712,18 @@ mod tests {
         assert!(evaluate_capacity(&package, required, 1000, Some("1.2.2")).supported);
     }
     #[test]
-    fn source_defaults_off_and_validated_configuration_persists() {
+    fn official_source_defaults_and_explicit_disabled_and_custom_choices_persist() {
         let _g = TEST_LOCK.lock().unwrap();
         let temp = tempfile::tempdir().unwrap();
+        let workspace = get_firmware_workspace(temp.path()).unwrap();
+        assert_eq!(workspace.official_sources, cloud::presets());
+        if option_env!("DSC_FIRMWARE_CATALOG_URL")
+            .unwrap_or_default()
+            .is_empty()
+        {
+            assert_eq!(workspace.source, workspace.official_sources[0]);
+        }
+        save_firmware_source(temp.path(), FirmwareSourceConfig::default()).unwrap();
         let workspace = get_firmware_workspace(temp.path()).unwrap();
         assert!(workspace.source.url.is_none());
         assert_eq!(workspace.cloud.status, "unconfigured");

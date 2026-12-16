@@ -77,3 +77,11 @@ main:has(.demo-banner) .console-workspace { height:calc(100dvh - 226px); }
 .sync-device { position:relative; }
 .sync-pending-dot { display:inline-block; flex:none; width:6px; height:6px; border-radius:50%; background:currentColor; }
 .sync-device.has-changes { box-shadow:0 0 0 1px var(--border); }
+
+.firmware-routes { display:grid; gap:10px; padding:0; margin:0; border:0; min-width:0; }
+.firmware-routes legend { padding:0; margin-bottom:10px; font-size:13px; font-weight:600; }
+.firmware-routes label { display:flex; gap:9px; align-items:center; font-size:14px; cursor:pointer; }
+.firmware-routes input[type=radio] { width:16px; height:16px; min-height:0; margin:0; accent-color:var(--ink); }
+.desk-firmware-source .device-tool-header:last-child { margin-bottom:0; }
+.desk-firmware-source code,.desk-disclosure code { user-select:all; overflow-wrap:anywhere; }
+.desk-firmware-source input[type=password] { width:min(260px,100%); }

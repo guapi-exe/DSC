@@ -16,12 +16,20 @@ async fn blocking<T: Send + 'static>(
         .await
         .map_err(|_| "固件本地任务执行失败".to_string())?
 }
+fn update_access(backend: &Backend, grant: Option<String>) -> Result<firmware::Access> {
+    let state = backend.snapshot()?;
+    let device = (!state.demo_mode && state.data.demo != Some(true) && state.device.connected)
+        .then_some(state.device.id.as_str());
+    Ok(firmware::Access::new(device, grant))
+}
 #[tauri::command]
 pub async fn get_firmware_workspace(
+    backend: State<'_, Backend>,
     settings: State<'_, app_settings::SettingsManager>,
 ) -> Result<firmware::FirmwareWorkspace> {
     let root = settings.data_dir.clone();
-    blocking(move || firmware::get_firmware_workspace(&root)).await
+    let access = update_access(&backend, None)?;
+    blocking(move || access.workspace(&root, firmware::get_firmware_workspace(&root)?)).await
 }
 #[tauri::command]
 pub async fn inspect_firmware_package(
@@ -64,17 +72,21 @@ pub async fn export_firmware_package(
 }
 #[tauri::command]
 pub async fn save_firmware_source(
+    backend: State<'_, Backend>,
     settings: State<'_, app_settings::SettingsManager>,
     config: firmware::FirmwareSourceConfig,
 ) -> Result<firmware::FirmwareWorkspace> {
     let root = settings.data_dir.clone();
-    blocking(move || firmware::save_firmware_source(&root, config)).await
+    let access = update_access(&backend, None)?;
+    blocking(move || access.workspace(&root, firmware::save_firmware_source(&root, config)?)).await
 }
 #[tauri::command]
 pub async fn check_firmware_cloud(
+    backend: State<'_, Backend>,
+    beta_code: Option<String>,
     settings: State<'_, app_settings::SettingsManager>,
 ) -> Result<firmware::FirmwareCloudCheck> {
-    firmware::check_firmware_cloud(&settings.data_dir).await
+    firmware::check_firmware_cloud(&settings.data_dir, &update_access(&backend, beta_code)?).await
 }
 fn target(backend: &Backend) -> Result<(AppState, url::Url, String)> {
     let state = backend.snapshot()?;
@@ -347,7 +359,17 @@ pub async fn activate_device_firmware(
 
 #[tauri::command]
 pub async fn download_firmware(
-    settings: State<'_, app_settings::SettingsManager>, release_id:String, catalogue_sha256:String,
-)->Result<firmware::FirmwarePackage>{
-    firmware::download_firmware(settings.data_dir.clone(),release_id,catalogue_sha256).await
+    backend: State<'_, Backend>,
+    beta_code: Option<String>,
+    settings: State<'_, app_settings::SettingsManager>,
+    release_id: String,
+    catalogue_sha256: String,
+) -> Result<firmware::FirmwarePackage> {
+    firmware::download_firmware(
+        settings.data_dir.clone(),
+        release_id,
+        catalogue_sha256,
+        update_access(&backend, beta_code)?,
+    )
+    .await
 }
