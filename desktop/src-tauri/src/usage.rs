@@ -1,7 +1,7 @@
 //! Read-only CC Switch adapter. No config/provider/credential columns are selected.
 //! Reference: farion1231/cc-switch services/{sql_helpers,usage_stats}.rs, inspected 2026-12-01.
 use crate::model::*;
-use chrono::{DateTime, Datelike, TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use rusqlite::{Connection, OpenFlags};
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
@@ -203,17 +203,10 @@ fn read_connection(
         }
     }
     let tz: chrono_tz::Tz = time_zone.parse().map_err(|_| "时区无效".to_string())?;
-    let local = Utc
-        .timestamp_opt(now_ts, 0)
-        .single()
-        .ok_or("时间无效")?
-        .with_timezone(&tz);
+    let now = Utc.timestamp_opt(now_ts, 0).single().ok_or("时间无效")?;
+    let local = crate::zones::local(now, tz);
     let date = local.date_naive() - chrono::Duration::days(6);
-    let start = tz
-        .with_ymd_and_hms(date.year(), date.month(), date.day(), 0, 0, 0)
-        .earliest()
-        .ok_or("无法计算时区日界")?
-        .timestamp();
+    let start = crate::zones::day_start(date, tz);
     let expressions = [
         "request_id",
         "app_type",
@@ -357,7 +350,7 @@ fn read_connection(
         models.entry(model.clone()).or_default().add(row, known);
         if let Some(dt) = DateTime::from_timestamp(row.timestamp, 0) {
             daily
-                .entry(dt.with_timezone(&tz).format("%Y-%m-%d").to_string())
+                .entry(crate::zones::local(dt, tz).format("%Y-%m-%d").to_string())
                 .or_default()
                 .add(row, known);
         }

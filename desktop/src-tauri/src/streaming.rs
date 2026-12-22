@@ -48,7 +48,8 @@ fn validate(c: &StreamingConfig) -> Result<()> {
     if c.schema_version != 1
         || c.source != "extended"
         || !["auto", "usb", "wifi"].contains(&c.transport.as_str())
-        || !["auto", "lossless"].contains(&c.codec.as_str())
+        || !["auto", "ultra"].contains(&c.codec.as_str())
+        || (c.codec == "ultra" && c.profile != "original")
         || !(1..=60).contains(&c.fps)
         || !["quality", "balanced", "fast", "original"].contains(&c.profile.as_str())
     {
@@ -227,6 +228,8 @@ pub struct StreamingManager {
     follow_attempt: Option<Instant>,
     follow_key: String,
     follow_failures: u32,
+    usb_prepared: bool,
+    usb_retry: Option<Instant>,
 }
 impl StreamingManager {
     /// Packaged streaming/ directory, or tools/streaming/runtime in development.
@@ -247,6 +250,8 @@ impl StreamingManager {
             follow_attempt: None,
             follow_key: String::new(),
             follow_failures: 0,
+            usb_prepared: false,
+            usb_retry: None,
         };
         value.load()?;
         Ok(value)
@@ -260,22 +265,29 @@ impl StreamingManager {
             _ => true,
         };
         if changed {
+            self.usb_prepared = false;
+            self.usb_retry = None;
             self.probe = None;
         }
         self.target = target.filter(StreamingTarget::valid);
     }
     fn load(&self) -> Result<Saved> {
+        self.read_config().map(|(saved, _)| saved)
+    }
+    // Only migrate persisted preferences. New IPC requests must pass validate unchanged.
+    fn read_config(&self) -> Result<(Saved, bool)> {
         let p = self.root.join("streaming.json");
         if !p.exists() {
-            return Ok(Saved {
-                revision: 0,
-                config: StreamingConfig::default(),
-            });
+            return Ok((Saved { revision: 0, config: StreamingConfig::default() }, false));
         }
-        let saved: Saved = serde_json::from_slice(&store::read_bounded(&p, 16384)?)
+        let mut saved: Saved = serde_json::from_slice(&store::read_bounded(&p, 16384)?)
             .map_err(|_| "副屏配置文件损坏，原文件已保留")?;
+        let migrated = saved.config.codec == "lossless";
+        if migrated {
+            saved.config.codec = "auto".into();
+        }
         validate(&saved.config)?;
-        Ok(saved)
+        Ok((saved, migrated))
     }
     fn lock(&self) -> Result<fs::File> {
         let f = fs::OpenOptions::new()
@@ -288,17 +300,17 @@ impl StreamingManager {
         f.try_lock().map_err(|_| "副屏配置正被其他操作使用")?;
         Ok(f)
     }
-    fn check(&self, revision: u64) -> Result<Saved> {
-        let saved = self.load()?;
+    fn check(&self, revision: u64) -> Result<(Saved, bool)> {
+        let (saved, migrated) = self.read_config()?;
         if saved.revision != revision {
             return Err("副屏配置已变化，请刷新后重试".into());
         }
-        Ok(saved)
+        Ok((saved, migrated))
     }
     fn store_config(&self, config: StreamingConfig, expected: u64) -> Result<()> {
         validate(&config)?;
-        let old = self.check(expected)?;
-        if old.config == config && self.root.join("streaming.json").is_file() {
+        let (old, migrated) = self.check(expected)?;
+        if !migrated && old.config == config && self.root.join("streaming.json").is_file() {
             return Ok(());
         }
         let revision = old
@@ -476,6 +488,7 @@ impl StreamingManager {
         self.save(config,expected_revision)
     }
     fn start_inner(&mut self, config: StreamingConfig, expected_revision: u64, following: bool) -> Result<Value> {
+        validate(&config)?;
         self.poll();
         if self.child.is_some() {
             return Err("本应用启动的发送器已在运行".into());
@@ -603,9 +616,39 @@ impl StreamingManager {
         self.probe = None;
         Ok(())
     }
+    /// On a fresh, authenticated USB connection prime only the video credentials.
+    /// A mode request is still required to start capture. Never keep spawning ADB
+    /// when the cable is absent or the channel has already been verified.
+    pub fn prepare_usb_link(&mut self, mode: Option<&str>, plugged: Option<bool>) -> Result<()> {
+        if plugged == Some(false) {
+            self.usb_prepared = false;
+            self.usb_retry = None;
+        }
+        if !cfg!(windows) || plugged != Some(true) || mode != Some("cards")
+            || self.child.is_some() || self.session.is_some() || self.usb_prepared
+            || self.usb_retry.is_some_and(|at| at.elapsed() < Duration::from_secs(30))
+            || !self.component.is_file() || std::env::var("T113_DESK_TEST_MODE").as_deref() == Ok("1")
+        {
+            return Ok(());
+        }
+        let Some(target) = self.target.as_ref() else { return Ok(()) };
+        if !target.capabilities.iter().any(|s| matches!(s.as_str(), "mode.wired" | "mode.wireless")) {
+            return Ok(());
+        }
+        let config = self.load()?.config;
+        if !config.auto_start { return Ok(()); }
+        self.usb_retry = Some(Instant::now());
+        let _lock = self.lock()?;
+        let reply = rpc(&self.component, &self.request("prime-channel", &config), Duration::from_secs(25))?;
+        if reply["pairingReady"] != true { return Err("副屏配对未完成，请检查 USB 连接".into()); }
+        self.usb_prepared = true;
+        self.probe = None;
+        Ok(())
+    }
     /// Runs independently of any visible page. Only a freshly authenticated
     /// device mode can request capture; cards/offline never starts a sender.
     pub fn follow_device(&mut self, mode: Option<&str>, secondary: &Value) -> Result<()> {
+        if !cfg!(windows) { return Ok(()); }
         self.poll();
         let Some(mode)=mode else{return Ok(())};
         let saved=self.load()?;
@@ -616,11 +659,15 @@ impl StreamingManager {
         if !saved.config.auto_start{return Ok(())}
         let Some(target)=self.target.as_ref() else{return Ok(())};
         let mut config=saved.config;config.transport=lane.into();
-        if let Some(profile)=secondary["profile"].as_str().filter(|v|["quality","balanced","fast","original"].contains(v)){config.profile=profile.into();}
+        if let Some(profile)=secondary["profile"].as_str().filter(|v|["quality","balanced","fast","original"].contains(v)){
+            // A deliberate lower profile on the panel takes precedence over the host preset.
+            if config.codec == "ultra" && profile != "original" { config.codec = "auto".into(); }
+            config.profile=profile.into();
+        }
         if let Some(fps)=secondary["fpsLimit"].as_u64().filter(|v|[30,45,60].contains(v)){config.fps=fps as u32;}
         let key=format!("{}:{lane}:{}:{}",target.device_id,config.profile,config.fps);
         if self.child.is_some(){
-            if self.session.as_ref().is_some_and(|s|s.target.device_id==target.device_id&&s.resolved["transport"]==lane&&s.config.fps==config.fps&&s.config.profile==config.profile){return Ok(())}
+            if self.session.as_ref().is_some_and(|s|s.target.device_id==target.device_id&&s.resolved["transport"]==lane&&s.config.codec==config.codec&&s.config.fps==config.fps&&s.config.profile==config.profile){return Ok(())}
             self.stop_owned(false)?;
         }
         if self.follow_key!=key{self.follow_key=key;self.follow_attempt=None;self.follow_failures=0;}
@@ -834,6 +881,40 @@ mod tests {
         assert_eq!(m.preview(c).unwrap()["config"]["transport"], "wifi");
         assert_eq!(m.workspace().unwrap()["config"]["transport"], "auto");
         assert!(!d.path().join("streaming.json").exists());
+    }
+    #[test]
+    fn retired_lossless_is_migrated_on_disk_only_and_cannot_be_requested() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("streaming.json");
+        let mut config = StreamingConfig {
+            codec: "lossless".into(), transport: "wifi".into(), profile: "original".into(),
+            fps: 45, auto_start: false, ..Default::default()
+        };
+        let old = json!({ "revision": 7, "config": config }).to_string();
+        fs::write(&file, &old).unwrap();
+        let mut m = StreamingManager::open(dir.path(), Path::new("missing")).unwrap();
+        assert!(m.preview(config.clone()).is_err());
+        assert!(m.save(config.clone(), 7).is_err());
+        assert!(m.apply(config.clone(), 7).is_err());
+        assert!(m.start(config.clone(), 7).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        config.codec = "auto".into();
+        assert_eq!(m.workspace().unwrap()["config"], json!(config));
+        assert!(m.save(config.clone(), 6).is_err());
+        m.save(config.clone(), 7).unwrap();
+        let saved: Saved = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(saved.config, config);
+        assert_eq!(saved.revision, 8);
+        assert_eq!(m.save(config, 8).unwrap()["revision"], 8);
+    }
+    #[test]
+    fn ultra_requires_the_native_panel_profile() {
+        let mut config=StreamingConfig { codec:"ultra".into(), ..Default::default() };
+        assert!(validate(&config).is_err());
+        config.profile="original".into();
+        let roundtrip: StreamingConfig=serde_json::from_value(json!(config)).unwrap();
+        assert_eq!(roundtrip.codec,"ultra");
+        assert!(validate(&roundtrip).is_ok());
     }
     #[test]
     fn original_profile_round_trip() {

@@ -1,6 +1,13 @@
 import { useId } from 'react';
-import { Monitor, Copy, Wifi, Sun, Volume2, Moon, Settings, X, ChevronLeft, Clock, Hourglass, Timer, AlarmClock, Cpu, MemoryStick, Thermometer, Activity, Network, FileText, SquareCheck, TimerReset, Minus, Plus, CirclePlay } from 'lucide-react';
+import { MapPin, ChevronRight, ChevronDown, RefreshCw, Wind, Droplet, Waves, ThermometerSun, Cloud, CloudSun, CloudMoon, CloudRain, CloudSnow, CloudFog, CloudLightning, CloudRainWind, Sunrise, Sunset, Gauge, Eye, Search, Check, Delete, LocateFixed, Umbrella, Navigation2 } from 'lucide-react';
+const coastUrl = new URL('./assets/weather-qingdao.png', import.meta.url).href;
+import { Monitor, Copy, Wifi, Sun, Volume2, Moon, Settings, X, ChevronLeft, Clock, Hourglass, Timer, AlarmClock, Cpu, MemoryStick, Thermometer, Activity, Network, FileText, SquareCheck, TimerReset, Minus, Plus, CirclePlay, Fan, ArrowDown, ArrowUp, createLucideIcon } from 'lucide-react';
 import type { CardScene, SceneNode } from './types';
+
+const GraphicsCard = createLucideIcon('GraphicsCard', [
+  ['path', { d: 'M2 3v18M2 6h18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2M6 18v2h6v-2M5 10h2M5 14h2', key: 'slot' }],
+  ['circle', { cx: '15', cy: '12', r: '3.5', key: 'fan' }],
+]);
 
 const finite = (value: number | undefined, fallback = 0) => Number.isFinite(value) ? value! : fallback;
 const clamp = (value: number) => Math.max(0, Math.min(1, finite(value)));
@@ -59,7 +66,8 @@ function Node({ node, sceneWidth }: { node: SceneNode; sceneWidth: number }) {
     return <g data-node={id} opacity={opacity}>{Array.from({length:count},(_,i)=>{let sum=0;return series.map((s,k)=>{const v=s.values[i];if(v<0)return null;const bottom=y+h-Math.min(1,sum)*h;sum+=v;const top=y+h-Math.min(1,sum)*h;return bottom>top?<rect key={i+'-'+k} x={x+Math.floor(i*step)} y={top} width={Math.max(1,Math.ceil(step)-1)} height={bottom-top} fill={s.color}/>:null;});})}</g>;
   }
   if (type === 'icon') {
-    const icons = { monitor: Monitor, copy: Copy, wifi: Wifi, sun: Sun, 'volume-2': Volume2, moon: Moon, settings: Settings, x: X, 'chevron-left': ChevronLeft, clock: Clock, hourglass: Hourglass, timer: Timer, 'alarm-clock': AlarmClock, cpu: Cpu, 'memory-stick': MemoryStick, thermometer: Thermometer, activity: Activity, network: Network, 'file-text': FileText, 'square-check': SquareCheck, 'timer-reset': TimerReset, minus: Minus, plus: Plus, 'circle-play': CirclePlay };
+    if (node.icon === 'wx-coast') return <image data-node={id} x={x} y={y} width={w} height={h} href={coastUrl} opacity={opacity} preserveAspectRatio="xMidYMid meet" />;
+    const icons = { 'map-pin': MapPin, 'chevron-right': ChevronRight, 'chevron-down': ChevronDown, 'refresh-cw': RefreshCw, 'wind': Wind, 'droplet': Droplet, 'waves': Waves, 'thermometer-sun': ThermometerSun, 'cloud': Cloud, 'cloud-sun': CloudSun, 'cloud-moon': CloudMoon, 'cloud-rain': CloudRain, 'cloud-snow': CloudSnow, 'cloud-fog': CloudFog, 'cloud-lightning': CloudLightning, 'cloud-rain-wind': CloudRainWind, 'sunrise': Sunrise, 'sunset': Sunset, 'gauge': Gauge, 'eye': Eye, 'search': Search, 'check': Check, 'delete': Delete, 'locate-fixed': LocateFixed, 'umbrella': Umbrella, 'navigation-2': Navigation2, monitor: Monitor, copy: Copy, wifi: Wifi, sun: Sun, 'volume-2': Volume2, moon: Moon, settings: Settings, x: X, 'chevron-left': ChevronLeft, clock: Clock, hourglass: Hourglass, timer: Timer, 'alarm-clock': AlarmClock, cpu: Cpu, 'memory-stick': MemoryStick, thermometer: Thermometer, activity: Activity, network: Network, 'file-text': FileText, 'square-check': SquareCheck, 'timer-reset': TimerReset, minus: Minus, plus: Plus, 'circle-play': CirclePlay, gpu: GraphicsCard, fan: Fan, 'arrow-down': ArrowDown, 'arrow-up': ArrowUp };
     const Icon = node.icon ? icons[node.icon] : null;
     return Icon ? <Icon data-node={id} x={x} y={y} width={Math.min(w,h)} height={Math.min(w,h)} color={color} opacity={opacity} strokeWidth={2} /> : null;
   }
@@ -67,6 +75,19 @@ function Node({ node, sceneWidth }: { node: SceneNode; sceneWidth: number }) {
     const fontSize = finite(node.fontSize, 20), anchor = node.align === 'center' ? x + w / 2 : node.align === 'right' ? x + w : x;
     const lines = wrapText(node.text || '', Math.max(1, w), fontSize);
     return <g data-node={id} opacity={opacity}><defs><clipPath id={clipId}><rect x={x} y={y} width={Math.max(1, w)} height={Math.max(1, h)} /></clipPath></defs><text fill={color} fontSize={fontSize} fontFamily={fontFamily} textAnchor={node.align === 'center' ? 'middle' : node.align === 'right' ? 'end' : 'start'} dominantBaseline="text-before-edge" clipPath={`url(#${clipId})`}>{lines.map((line, index) => <tspan key={index} x={anchor} y={y + index * fontSize * 1.2}>{line}</tspan>)}</text></g>;
+  }
+  if (type === 'rect' && id === 'tv-code' && 'modules' in node && typeof node.modules === 'string' && /^[01]{1089}$/.test(node.modules)) {
+    // Match the receiver's 33 x 33 grid and four-module clear border.
+    const size = Math.floor(Math.min(w, h) / 41);
+    const left = x + Math.floor((w - 33 * size) / 2), top = y + Math.floor((h - 33 * size) / 2);
+    let cells = '';
+    for (let i = 0; i < node.modules.length; ++i) {
+      if (node.modules[i] === '1') cells += `M${i % 33} ${Math.floor(i / 33)}h1v1h-1Z`;
+    }
+    return <g data-node={id} opacity={opacity}>
+      <rect x={x} y={y} width={w} height={h} rx={finite(node.radius)} fill="#fff" />
+      <path transform={`translate(${left} ${top}) scale(${size})`} d={cells} fill="#101315" shapeRendering="crispEdges" />
+    </g>;
   }
   if (type === 'rect') return <rect data-node={id} className={node.motion?'scene-selection-motion':undefined} x={x} y={y} width={Math.max(1, w)} height={Math.max(1, h)} rx={finite(node.radius)} fill={color} opacity={opacity} />;
   if (type === 'line') return <line data-node={id} x1={x} y1={y} x2={x + w} y2={y + h} stroke={color} strokeWidth={finite(node.strokeWidth, 2)} strokeLinecap="round" opacity={opacity} />;
@@ -83,6 +104,16 @@ function Node({ node, sceneWidth }: { node: SceneNode; sceneWidth: number }) {
     if (values.length < 2) return null;
     const min = finite(node.rangeMin, Math.min(...values)), max = finite(node.rangeMax, Math.max(...values)), range = max - min;
     const points = values.map((v, i) => `${x + (node.xValues?.[i] ?? i / (values.length - 1)) * w},${y + h - (range === 0 ? .5 : clamp((v - min) / range)) * h}`).join(' ');
+    if (node.background) {
+      const stroke = finite(node.strokeWidth, 2);
+      const last = values[values.length - 1];
+      const cy = y + h - (range === 0 ? .5 : clamp((last - min) / range)) * h;
+      return <g data-node={id} opacity={opacity}>
+        <polygon points={`${x},${y+h} ${points} ${x+w},${y+h}`} fill={color} fillOpacity={1/7} />
+        <polyline points={points} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx={x+w} cy={cy} r={Math.min(10,stroke+1)} fill={color} />
+      </g>;
+    }
     return <polyline data-node={id} points={points} fill="none" stroke={color} strokeWidth={finite(node.strokeWidth, 2)} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />;
   }
   if (type === 'bars') return <g data-node={id} opacity={opacity}>{values.map((v, i) => {

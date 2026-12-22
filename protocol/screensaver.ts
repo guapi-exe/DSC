@@ -11,12 +11,31 @@ export interface IdleClockSettings {
   fadeSeconds: number; // 0..10; gradual dim/wake, no ambient or scheduled brightness
 }
 
+/** Device-local daily window in minutes since midnight. End is exclusive. */
+export interface IdlePolicy {
+  scheduled: boolean;
+  startMinute: number;
+  endMinute: number;
+  action: 'clock' | 'off';
+}
+export const defaultIdlePolicy: IdlePolicy = {
+  scheduled: false, startMinute: 23 * 60, endMinute: 7 * 60, action: 'clock',
+};
+export function idleTime(minute: number) {
+  return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+}
+export function idleRange(policy: IdlePolicy) {
+  const {startMinute:start,endMinute:end}=policy;
+  return idleTime(start) + '–' + (end < start ? '次日 ' : '') + idleTime(end);
+}
 export interface DisplayRuntimeState {
   state: 'active' | 'clock' | 'off';
   reason: 'activity' | 'idle' | 'manual';
   effectiveBrightness: number;
   targetBrightness: number;
   idleSeconds: number;
+  idlePhase?: 'disabled' | 'busy' | 'awake' | 'waiting' | 'counting' | 'idle' | 'manual' | 'standby' | null;
+  canStandby?: boolean;
   warning: string | null;
 }
 
@@ -29,8 +48,8 @@ export const defaultIdleClock: IdleClockSettings = {
  * to defaults above on both endpoints. Existing brightness is restored on wake.
  * Device HTTP authenticated:
  * GET /v1/display -> DisplayRuntimeState
- * POST /v1/display {action:'sleep'|'wake'|'off'} -> DisplayRuntimeState
- * caps: display.idle-clock, brightness.idle-dim
+ * POST /v1/display {action:'sleep'|'wake'|'off'|'standby'} -> DisplayRuntimeState
+ * caps: display.idle-clock, display.idle-policy, brightness.idle-dim
  * Tauri:
  * get_device_display() -> DisplayRuntimeState (offline returns explicit error)
  * set_device_display({action}) -> DisplayRuntimeState

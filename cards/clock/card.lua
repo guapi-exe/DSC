@@ -127,7 +127,17 @@ end
 -- Date comes from the runtime in the configured local zone, including its offset.
 local tabs={{"clock","时钟","clock"},{"timer","定时器","timer"},{"stopwatch","秒表","timer-reset"},{"alarms","闹钟","alarm-clock"}}
 local weekdays={"一","二","三","四","五","六","日"}
-local zones={UTC="UTC",["Asia/Tokyo"]="UTC+9 · 东京",["Asia/Shanghai"]="UTC+8 · 上海"}
+local function zone_name(ctx,zone,now)
+    if zone=="UTC" then return "UTC" end
+    local city=ctx.timeZoneCity or ({["Asia/Tokyo"]="东京",["Asia/Shanghai"]="北京 / 上海"})[zone]
+    local suffix=now:sub(-6)
+    if now:sub(-1)=="Z" then suffix="+00:00" end
+    if not city or (suffix:sub(1,1)~="+" and suffix:sub(1,1)~="-") then return clip(city or zone,14) end
+    local hours=tonumber(suffix:sub(2,3)) or 0
+    local minutes=suffix:sub(5,6)
+    local delta=hours==0 and minutes=="00" and "" or suffix:sub(1,1)..hours..(minutes=="00" and "" or ":"..minutes)
+    return "UTC"..delta.." · "..clip(city,7)
+end
 local labels={"提醒","起床","工作日","周末","专注","午休","睡前提醒"}
 local function day_name(y,m,d)
     local t={0,3,2,5,0,3,5,1,4,6,2,4}
@@ -201,7 +211,7 @@ local function render(ctx)
     local date="—";if ys and mo and ds and mo>=1 and mo<=12 and ds>=1 and ds<=31 then
         date=string.format("%d年%d月%d日  星期%s",ys,mo,ds,day_name(ys,mo,ds))
     end
-    local zone=zones[c.timeZone or ctx.timeZone] or ctx.timeZone or "—"
+    local zone=zone_name(ctx,c.timeZone or ctx.timeZone,now)
     local section=state.section or "clock"
     if section~="timer" and section~="stopwatch" and section~="alarms" then section="clock" end
     local edit=state.editor

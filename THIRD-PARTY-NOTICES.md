@@ -12,3 +12,7 @@
 LobeHub Icons static-svg 1.107.0 的选用图标为 MIT，原始包及每个文件的来源和 SHA-256 见 `desktop/src/assets/brands/sources.json`。
 Pi、Oh My Pi、Hermes Agent 的标识取自各自项目官方仓库（MIT）；Roo Code 标识来自官方项目（Apache-2.0）。完整许可在 `licenses/tool-icons/`。
 这些标识只识别相应工具，项目商标及名称属于各自权利人。
+
+## 时区和地名
+
+[时区表](protocol/time-zones.json) 由 [生成脚本](tools/generate_time_zones.py) 从 IANA tzdb 2026f 提取。中文城市、地区名称和英文搜索词采用 Babel 2.19.0 提供的 Unicode CLDR 数据，见 [Unicode License v3](licenses/unicode-time-zones.txt)。

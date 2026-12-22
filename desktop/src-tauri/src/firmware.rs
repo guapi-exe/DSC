@@ -1085,10 +1085,18 @@ pub fn evaluate_capacity(
     rollback_bytes: u64,
     installed_version: Option<&str>,
 ) -> FirmwareCapacity {
-    let required_bytes = package
-        .archive_bytes
+    let storage = package.archive_bytes.saturating_add(rollback_bytes);
+    capacity_with_storage(package, available_bytes, storage, installed_version)
+}
+
+pub(crate) fn capacity_with_storage(
+    package: &FirmwarePackage,
+    available_bytes: u64,
+    extra_bytes: u64,
+    installed_version: Option<&str>,
+) -> FirmwareCapacity {
+    let required_bytes = extra_bytes
         .saturating_add(package.unpacked_bytes)
-        .saturating_add(rollback_bytes)
         .saturating_add(1024 * 1024);
     let reason = if package.install_mode != "staged-runtime" {
         Some("此包仅支持检验和导出".into())

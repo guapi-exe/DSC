@@ -50,6 +50,24 @@ jobs:
         working-directory: desktop
       - run: cargo test --lib --locked
         working-directory: desktop/src-tauri
+      - name: Build test installers (no signing keys or release)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        working-directory: desktop
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: npm run tauri -- build --ci --bundles "${{ matrix.bundles }}" -- --locked
+      - name: Collect test installers
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: node scripts/release.mjs collect-test ${{ matrix.platform }} artifacts
+      - uses: actions/upload-artifact@v6
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: DSC-test-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Set version, validate signing configuration and build packages
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DSC",
-  "version": "0.9.1-preview.3",
+  "version": "0.9.2-preview.1",
   "identifier": "io.t113.desk",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -37,6 +37,7 @@
       "../../cards/": "cards/",
       "../../vendor/whale-on-desk/LICENSE": "licenses/whale-on-desk-LICENSE.txt",
       "../../vendor/cortico-reference/LICENSE": "licenses/Cortico-MIT.txt",
+      "../../licenses/unicode-time-zones.txt": "licenses/unicode-time-zones.txt",
       "../../licenses/tool-icons/": "licenses/tool-icons/"
     },
     "icon": [

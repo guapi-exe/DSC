@@ -65,6 +65,79 @@ pub async fn device_system_state(backend: State<'_, Backend>) -> Result<Value> {
     Ok(reply)
 }
 
+#[tauri::command]
+pub async fn device_diagnostics(backend: State<'_, Backend>) -> Result<Value> {
+    let report = request(&backend, "/v1/diagnostics", None).await.map_err(|e| {
+        if e == "服务返回 HTTP 404" { "当前固件未提供硬件自检，请先升级设备固件。".to_string() } else { e }
+    })?;
+    diagnostic_fields(&report)
+}
+
+// Project only status fields. Never copy the full device state, logs or credentials.
+fn diagnostic_fields(report: &Value) -> Result<Value> {
+    use serde_json::json;
+    let invalid = "设备自检报告格式不兼容";
+    let text = |obj: &Value, key: &str, limit: usize| -> Result<String> {
+        obj[key].as_str().filter(|s| !s.is_empty() && s.len() <= limit && !s.chars().any(char::is_control))
+            .map(str::to_owned).ok_or_else(|| invalid.to_string())
+    };
+    if report["schema"].as_u64() != Some(1) { return Err(invalid.into()); }
+    let items = report["checks"].as_array().filter(|v| !v.is_empty() && v.len() <= 48).ok_or(invalid)?;
+    let mut checks = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    for item in items {
+        let id = text(item, "id", 48)?;
+        let status = text(item, "status", 12)?;
+        if !ids.insert(id.clone()) || !matches!(status.as_str(), "ok" | "warning" | "failed" | "manual") {
+            return Err(invalid.into());
+        }
+        checks.push(json!({"id": id, "status": status, "name": text(item,"name",80)?, "detail": text(item,"detail",256)?}));
+    }
+    let boot = &report["boot"];
+    Ok(json!({"schema":1,"version":text(report,"version",64)?,"checks":checks,
+        "uptimeSeconds":report["uptimeSeconds"].as_u64().ok_or(invalid)?,
+        "boot":{"failures":boot["failures"].as_u64().ok_or(invalid)?,"safeMode":boot["safeMode"].as_bool().ok_or(invalid)?,
+                "supervised":boot["supervised"].as_bool().ok_or(invalid)?}}))
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Needs a DSC device forwarded to localhost:17832 and its token on stdin"]
+fn real_device_diagnostics_roundtrip() {
+    let mut input = String::new();
+    std::io::stdin().read_line(&mut input).unwrap();
+    let secret = input.trim();
+    assert!(!secret.is_empty());
+    tauri::async_runtime::block_on(async {
+        let address = "127.0.0.1:17832";
+        let device = network::connect(address, secret).await.unwrap();
+        assert!(device.connected);
+        let base = network::device_url(address).unwrap();
+        let raw = network::request(&base, secret, reqwest::Method::GET, "/v1/diagnostics", None)
+            .await.unwrap();
+        let report = diagnostic_fields(&raw).unwrap();
+        assert!(!report.to_string().contains(secret));
+        let checks = report["checks"].as_array().unwrap();
+        for id in ["boot", "panel", "touch", "storage", "wifi", "usb"] {
+            assert!(checks.iter().any(|c| c["id"] == id), "missing check: {id}");
+        }
+        println!("DSC diagnostics: {} checks, firmware {}", checks.len(), report["version"]);
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn diagnostic_report_is_bounded_and_drops_private_fields() {
+    let mut raw = serde_json::json!({"schema":1,"version":"1.0","uptimeSeconds":10,"token":"private",
+        "boot":{"safeMode":false,"failures":0,"supervised":true},
+        "checks":[{"id":"wifi","name":"无线网络","status":"manual","detail":"未检测","ssid":"private"}]});
+    assert!(!diagnostic_fields(&raw).unwrap().to_string().contains("private"));
+    raw["checks"][0]["status"] = serde_json::json!("unknown");
+    assert!(diagnostic_fields(&raw).is_err());
+    raw["checks"] = serde_json::json!([]);
+    assert!(diagnostic_fields(&raw).is_err());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

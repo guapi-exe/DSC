@@ -1,6 +1,7 @@
+import { zoneFormat } from './zones';
 import type { AppState, CardManifest, CardScene, DeviceSettings, InstalledCard, SceneNode } from './types';
 import { version as appVersion } from '../package.json';
-import { defaultIdleClock } from '../../protocol/screensaver';
+import { defaultIdleClock, defaultIdlePolicy } from '../../protocol/screensaver';
 import type { PrinterProfile, PrinterWorkspace } from '../../protocol/printers';
 
 const STORAGE_KEY = 't113-desk-browser-demo-v2';
@@ -51,6 +52,7 @@ const definitions: Array<[string, string, CardManifest['category'], string, stri
   ['clock', '时光', 'utility', 'clock', '#a9bcff', '让时间慢下来，享受眼前这一刻。', ['clock']],
   ['ai-usage', 'AI 用量', 'ai', 'chart-no-axes-combined', '#b59cff', 'Token、请求与费用，一目了然。', ['ai.usage']],
   ['system', '设备状态', 'utility', 'cpu', '#93b5dc', '关注 T113 的温度、内存与运行状态。', ['system.info']],
+  ['pc-monitor', '电脑性能', 'utility', 'monitor', '#93b5dc', '同屏查看处理器、显卡、温度、风扇、存储和网速。', ['system.info','storage.state']],
   ['notes', '随心便签', 'utility', 'sticky-note', '#e0d18c', '一句提醒，或今天最想记住的事。', ['storage.state']],
 ];
 
@@ -60,7 +62,7 @@ const emptyState = (): AppState => ({
     runtimeVersion: null, width: 2048, height: 1536, lastSeenAt: null, capabilities: [] },
   settings: { mode: 'cards', brightness: 70, rotation: 0, theme: 'dark', layout: 'single',
     activeCardId: 'clock', cardOrder: definitions.map(c => c[0]), carouselEnabled: false,
-    carouselSeconds: 15, fpsLimit: 30, encoderReversed: false, showStatusBar: true, timeZone: 'Asia/Shanghai', secondaryDisplay: { mode: 'wired', profile: 'balanced', fpsLimit: 60 }, idleClock: { ...defaultIdleClock } },
+    carouselSeconds: 15, fpsLimit: 30, encoderReversed: false, showStatusBar: true, timeZone: 'Asia/Shanghai', secondaryDisplay: { mode: 'wired', profile: 'balanced', fpsLimit: 60 }, idleClock: { ...defaultIdleClock }, idlePolicy: { ...defaultIdlePolicy } },
   integrations: { ccSwitchPath: '', syncIntervalSeconds: 60, includeConversationPreviews: false, stockProvider: 'none', stockSymbols: ['AAPL', 'MSFT', 'NVDA'] },
   cards: definitions.map(([id, name, category, icon, accent, description, permissions]) => ({
     manifest: { schemaVersion: 1, id, name, category, icon, accent, description, permissions, author: 'DSC', version: '1.0.0', entry: 'card.lua', refreshMs: id === 'audio' ? 50 : 1000,
@@ -84,7 +86,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
   if (saved && Array.isArray(saved.cards) && saved.settings) {
     state.cards = saved.cards;
-    state.settings = { ...state.settings, ...saved.settings, secondaryDisplay: { mode: 'wired', profile: 'balanced', fpsLimit: 60, ...saved.settings.secondaryDisplay }, idleClock: { ...defaultIdleClock, ...saved.settings.idleClock } };
+    state.settings = { ...state.settings, ...saved.settings, secondaryDisplay: { mode: 'wired', profile: 'balanced', fpsLimit: 60, ...saved.settings.secondaryDisplay }, idleClock: { ...defaultIdleClock, ...saved.settings.idleClock }, idlePolicy: { ...defaultIdlePolicy, ...saved.settings.idlePolicy } };
     state.integrations = { ...state.integrations, ...saved.integrations };
   }
 } catch { /* A malformed old demo session must not prevent startup. */ }
@@ -98,11 +100,11 @@ function idlePreview(settings: DeviceSettings, width: number, height: number): C
   const config = settings.idleClock;
   const now = new Date();
   const opts: Intl.DateTimeFormatOptions = { timeZone: settings.timeZone, hour: '2-digit', minute: '2-digit', hour12: config.hourFormat === '12h', ...(config.showSeconds ? { second: '2-digit' as const } : {}) };
-  const time = new Intl.DateTimeFormat(config.hourFormat === '12h' ? 'en-US' : 'en-GB', opts).format(now);
+  const time = zoneFormat(settings.timeZone,now,opts,config.hourFormat === '12h' ? 'en-US' : 'en-GB');
   const fontSize = width * (config.showSeconds || config.hourFormat === '12h' ? .14 : .2);
   const offset = config.positionDrift ? Math.sin(now.getMinutes() / 10) * width * .015 : 0;
   const nodes: SceneNode[] = [{ id: 'time', type: 'text', x: width * .04 + offset, y: height * .35, width: width * .92, height: fontSize * 1.5, text: time, color: config.style === 'minimal' ? '#b5b8bc' : '#e5e7e9', fontSize, align: 'center' }];
-  if (config.showDate) nodes.push({ id: 'date', type: 'text', x: width * .04 + offset, y: height * .65, width: width * .92, height: height * .1, text: new Intl.DateTimeFormat('zh-CN', { timeZone: settings.timeZone, month: 'long', day: 'numeric', weekday: 'long' }).format(now), color: '#74787e', fontSize: width * .035, align: 'center' });
+  if (config.showDate) nodes.push({ id: 'date', type: 'text', x: width * .04 + offset, y: height * .65, width: width * .92, height: height * .1, text: zoneFormat(settings.timeZone,now,{ timeZone: settings.timeZone, month: 'long', day: 'numeric', weekday: 'long' }), color: '#74787e', fontSize: width * .035, align: 'center' });
   return { width, height, background: '#000000', nodes };
 }
 
@@ -122,10 +124,10 @@ export function demoScene(card: InstalledCard, width: number, height: number, se
   const scale = width / 480;
   const now = new Date();
   if (card.manifest.id === 'clock') {
-    const parts = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: settings.timeZone }).format(now);
+    const parts = zoneFormat(settings.timeZone,now,{ hour: '2-digit', minute: '2-digit', hour12: false, timeZone: settings.timeZone });
     nodes.push(node('eyebrow', 'text', 0, 80, { width: 480, height: 24, text: '时钟', color: accent, fontSize: 12, align: 'center' }));
     nodes.push(node('time', 'text', 0, 164, { width: 480, height: 125, text: parts, color: foreground, fontSize: 104, align: 'center' }));
-    nodes.push(node('date', 'text', 0, 294, { width: 480, height: 30, text: new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long', timeZone: settings.timeZone }).format(now), color: muted, fontSize: 19, align: 'center' }));
+    nodes.push(node('date', 'text', 0, 294, { width: 480, height: 30, text: zoneFormat(settings.timeZone,now,{ month: 'long', day: 'numeric', weekday: 'long', timeZone: settings.timeZone }), color: muted, fontSize: 19, align: 'center' }));
     nodes.push(node('line', 'line', 216, 343, { width: 48, height: 0, color: '#536689', strokeWidth: 2 }));
     nodes.push(node('caption', 'text', 0, 380, { width: 480, height: 30, text: String(card.settings.caption || ''), color: muted, fontSize: 15, align: 'center' }));
   } else if (card.manifest.id === 'notes') {
@@ -138,6 +140,7 @@ export function demoScene(card: InstalledCard, width: number, height: number, se
       conversations: ['还没有同步的会话', '会话摘要会在下一次数据同步后显示'],
       stocks: ['行情数据尚未配置', '设置数据来源与自选列表后刷新'],
       audio: ['等待音频输入', '启用设备音频输入后显示实时频谱'],
+      'pc-monitor': ['等待电脑连接', '连接后显示电脑负载和网速'],
       system: ['等待设备连接', '连接后查看屏幕运行状态'],
     };
     const [title, subtitle] = descriptions[card.manifest.id] || ['自定义卡片', '在桌面应用中运行 Lua 实时预览'];

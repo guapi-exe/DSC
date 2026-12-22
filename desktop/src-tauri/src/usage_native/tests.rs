@@ -124,7 +124,13 @@ fn device_windows_keep_total_daily_model_and_tool_splits_aligned() {
             }
         );
     }
-    assert_eq!(w.summary.rate.as_ref().unwrap().tokens_per_minute, 160);
+    let rate = w.summary.rate.as_ref().unwrap();
+    assert_eq!(rate.tokens_per_minute, 160);
+    assert_eq!(rate.output_tokens_per_minute, Some(20));
+    assert_eq!(rate.samples.len(), 1);
+    assert_eq!(rate.samples[0].1,160);
+    assert_eq!(rate.samples[0].2,20);
+    assert_eq!(rate.samples[0].3,1);
     assert!(w.summary.cost_usd.is_none());
 }
 #[test]
@@ -135,6 +141,23 @@ fn codex_prefers_delta_usage_and_does_not_double_count_reasoning() {
     assert_eq!(e.tokens.total(), 120);
     assert_eq!(e.tokens.input, 60);
     assert!(parse(v, SourceKind::Codex, &mut s).is_none());
+}
+#[test]
+fn rate_excludes_baselines_future_and_expired_seconds() {
+    let mut state = ParseState::default();
+    let at = chrono::DateTime::parse_from_rfc3339("2026-04-05T12:00:00Z").unwrap().with_timezone(&Utc);
+    let mut events = Vec::new();
+    for (offset, output) in [(-59, 4700), (-58, 4723), (-5, 4735), (2, 4739)] {
+        let t = at + chrono::Duration::seconds(offset);
+        let v = json!({"type":"event_msg","timestamp":t.to_rfc3339(),"payload":{"type":"token_count",
+            "info":{"total_token_usage":{"input_tokens":51000,"output_tokens":output}}}});
+        events.push(parse(v, SourceKind::Codex, &mut state).unwrap());
+    }
+    let stamp=at.to_rfc3339();
+    let observed = |seconds| rate_at(Some(&stamp), at + chrono::Duration::seconds(seconds), events.iter());
+    assert_eq!(observed(0).unwrap().output_tokens_per_minute, Some(35));
+    assert_eq!(observed(2).unwrap().output_tokens_per_minute, Some(12));
+    assert!(observed(60).is_none());
 }
 #[test]
 fn codex_response_record_and_following_snapshot_count_once() {

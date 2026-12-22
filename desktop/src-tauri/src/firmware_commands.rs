@@ -133,15 +133,7 @@ pub async fn get_device_firmware_status(
         let root = settings.data_dir.clone();
         let (package, _, manifest) =
             blocking(move || firmware::verified_archive(&root, &id)).await?;
-        caps.required_bytes = Some(
-            firmware::evaluate_capacity(
-                &package,
-                caps.available_bytes,
-                caps.rollback_bytes,
-                caps.installed_version.as_deref(),
-            )
-            .required_bytes,
-        );
+        caps.required_bytes = Some(transfer::capacity(&caps, &package).required_bytes);
         if let Err(reason) = transfer::compatible(&caps, &package, &manifest) {
             caps.available = false;
             caps.reason = Some(reason);

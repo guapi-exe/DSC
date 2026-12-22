@@ -156,6 +156,11 @@ pub async fn sync(state: &AppState, token: &str) -> Result<()> {
     if !state.device.connected {
         return Err("设备未连接，修改尚未同步".into());
     }
+    if state.settings.idle_policy != crate::display::IdlePolicy::default()
+        && !state.device.capabilities.iter().any(|c| c == "display.idle-policy")
+    {
+        return Err("请先升级实体屏再同步定时屏保或关闭背光设置".into());
+    }
     if state.settings.idle_clock.enabled
         && !state
             .device
@@ -210,7 +215,13 @@ pub async fn sync(state: &AppState, token: &str) -> Result<()> {
         token,
         reqwest::Method::PUT,
         "/v1/settings",
-        Some(serde_json::to_value(&state.settings).map_err(|_| "设置编码失败".to_string())?),
+        Some({
+            let mut settings = serde_json::to_value(&state.settings).map_err(|_| "设置编码失败".to_string())?;
+            if !state.device.capabilities.iter().any(|c| c == "display.idle-policy") {
+                if let Some(map) = settings.as_object_mut() { map.remove("idlePolicy"); }
+            }
+            settings
+        }),
     )
     .await?;
     Ok(())

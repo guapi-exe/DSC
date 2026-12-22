@@ -37,6 +37,10 @@ pub struct DeviceFirmwareCapabilities {
     #[serde(default)]
     pub protected_core: Option<bool>,
     #[serde(default)]
+    pub provisioned: Option<bool>,
+    #[serde(default)]
+    pub core_storage: Option<String>,
+    #[serde(default)]
     pub storage_kind: Option<String>,
     #[serde(default)]
     pub required_bytes: Option<u64>,
@@ -318,6 +322,19 @@ pub async fn capabilities(base: &url::Url, token: &str) -> Result<DeviceFirmware
     }
     Ok(caps)
 }
+pub fn capacity(caps: &DeviceFirmwareCapabilities, package: &FirmwarePackage) -> firmware::FirmwareCapacity {
+    let version = caps.installed_version.as_deref();
+    if package.encrypted_core && package.file_count == 1 && caps.persistent
+        && caps.protected_core == Some(true) && caps.provisioned == Some(true)
+        && caps.core_storage.as_deref() == Some("sealed-replace-v1")
+    {
+        // Only the ciphertext is sent; the verified original is retained by inode.
+        firmware::capacity_with_storage(package, caps.available_bytes, 0, version)
+    } else {
+        firmware::evaluate_capacity(package, caps.available_bytes, caps.rollback_bytes, version)
+    }
+}
+
 pub fn compatible(
     caps: &DeviceFirmwareCapabilities,
     package: &FirmwarePackage,
@@ -330,18 +347,16 @@ pub fn compatible(
             .clone()
             .unwrap_or_else(|| "设备不支持安全应用更新".into()));
     }
+    if package.encrypted_core && caps.provisioned == Some(false) {
+        return Err("屏幕尚未配置设备密钥，无法安装加密固件".into());
+    }
     if package.encrypted_core && caps.protected_core != Some(true) {
         return Err("当前设备未启用核心解密与验签，无法应用此加密版本".into());
     }
     if caps.protected_core == Some(true) && !package.encrypted_core && manifest.files.iter().any(|f|f.path=="bin/t113-desk") {
         return Err("受保护的设备只接受签名加密的核心包".into());
     }
-    let space = firmware::evaluate_capacity(
-        package,
-        caps.available_bytes,
-        caps.rollback_bytes,
-        caps.installed_version.as_deref(),
-    );
+    let space = capacity(caps, package);
     if !space.supported {
         return Err(space.reason.unwrap_or_else(|| "设备更新条件不满足".into()));
     }
@@ -937,6 +952,22 @@ mod tests {
             ))
             .is_err());
         thread.join().unwrap();
+    }
+    #[test]
+    fn protected_core_capacity_requires_the_device_opt_in() {
+        let (mut package, _, _) = fixture();
+        package.encrypted_core = true;
+        package.file_count = 1;
+        let mut device: DeviceFirmwareCapabilities = serde_json::from_value(caps()).unwrap();
+        device.available_bytes = package.unpacked_bytes + 1024 * 1024;
+        device.protected_core = Some(true);
+        device.provisioned = Some(true);
+        device.persistent = true;
+        assert!(!capacity(&device, &package).supported);
+        device.core_storage = Some("sealed-replace-v1".into());
+        assert!(capacity(&device, &package).supported);
+        device.installed_version = Some("1.2.1".into());
+        assert!(!capacity(&device, &package).supported);
     }
     #[test]
     fn model_base_version_space_and_allowed_files_all_gate_installation() {

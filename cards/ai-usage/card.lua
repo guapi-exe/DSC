@@ -154,7 +154,17 @@ local function date_time(s,offset)
     local sign=z:sub(1,1)
     local origin=0
     if sign=="+" or sign=="-" then origin=((tonumber(z:sub(2,3)) or 0)*60+(tonumber(z:sub(5,6)) or 0))*(sign=="-" and -1 or 1) end
-    local minutes=(tonumber(s:sub(12,13)) or 0)*60+(tonumber(s:sub(15,16)) or 0)+offset-origin
+    local minutes=(tonumber(s:sub(12,13)) or 0)*60+(tonumber(s:sub(15,16)) or 0)-origin
+    if type(offset)=="table" then
+        local utc=day*1440+minutes
+        local delta=offset[2] or 0
+        for i=3,#offset,2 do
+            if utc<offset[i] then break end
+            delta=offset[i+1]
+        end
+        offset=delta
+    end
+    minutes=minutes+offset
     return day+minutes//1440,minutes%1440
 end
 local function short(n)
@@ -178,7 +188,7 @@ local function clamp_page(p,max)
 end
 local function summary(ctx,days)
     local u=ctx.data.usage or {}
-    local offset=offsets[u.timeZone] or offsets[ctx.timeZone] or 0
+    local offset=offsets[u.timeZone] or ctx.usageTimeOffsets or offsets[ctx.timeZone] or 0
     local now=date_time(ctx.now,offset)
     local sync,minutes=date_time(u.collectedAt,offset)
     local ready=sync~=nil and u.freshness~="unconfigured" and u.coverage~="unknown"
@@ -578,10 +588,18 @@ local function render(ctx)
         rect("total-divider",326,93,1,113,p.line)
         columns(352,94,642,26);composition(352,154,630,7)
         local rate=s.u.rate
-        local age=rate and type(rate.updatedAtEpoch)=="number" and (ctx.epochSeconds or 0)-rate.updatedAtEpoch
-        local live=s.ready and rate and rate.windowSeconds==60 and s.u.freshness=="current" and age and age>=0 and age<90
-        local tpm=live and count(rate.tokensPerMinute) or nil
-        text("rate-value",352,183,225,25,"实时速率  "..number(tpm).." TPM",14,p.muted)
+        local now=ctx.epochSeconds or 0
+        local age=rate and type(rate.updatedAtEpoch)=="number" and now-rate.updatedAtEpoch
+        local tpm=nil
+        -- The rate rolls independently of the slower full history snapshot.
+        if rate and rate.windowSeconds==60 and age and age>=0 and age<60
+           and count(rate.outputTokensPerMinute) and (rate.tokensPerMinute==0 or type(rate.samples)=="table") then
+            tpm=0
+            for _,row in ipairs(rate.samples or {}) do
+                if type(row)=="table" and count(row[1]) and row[1]>now-60 and row[1]<=now then tpm=tpm+(count(row[3]) or 0) end
+            end
+        end
+        text("rate-value",352,183,225,25,"实时输出  "..number(tpm).." TPM",14,p.muted)
         text("usage-requests",562,183,180,25,"请求  "..number(s.requests),14,p.muted,"center")
         text("usage-average",746,183,236,25,"日均  "..number(s.average),14,p.muted,"right")
         activity();quota()
@@ -751,7 +769,7 @@ local function on_event(ctx,event)
         local window
         for _,w in ipairs(u.windows or {}) do if w.period==key then window=w;break end end
         local last=(window and parse_day(window.to)) or (u.history and parse_day(u.history.to)) or
-            date_time(ctx.now,offsets[u.timeZone] or offsets[ctx.timeZone] or 0)
+            date_time(ctx.now,offsets[u.timeZone] or ctx.usageTimeOffsets or offsets[ctx.timeZone] or 0)
         local count_days=0
         if last then
             local first,to=iso(last-n+1),iso(last)

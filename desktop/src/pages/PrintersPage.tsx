@@ -2,7 +2,13 @@ import { Printer3D } from '../Printer3D';
 import './printer-discovery.css';
 import {Cloud} from 'lucide-react';
 import {CloudDialog,OfficialControls,useBambuCloud} from './BambuCloud';
-const fromCloud=(item:PrinterRecord)=>item.profile.id.startsWith('cloud/');
+const screenCloud=(item:PrinterRecord)=>item.profile.id.startsWith('screen/bc/');
+const fromCloud=(item:PrinterRecord)=>screenCloud(item)||item.profile.id.startsWith('cloud/');
+function printerSource(item:PrinterRecord) {
+  if (screenCloud(item)) return '实体屏 · 拓竹云';
+  if (fromCloud(item)) return '拓竹云';
+  return (item.profile.id.startsWith('screen/') ? '实体屏 · ' : '') + kinds[item.profile.kind];
+}
 import ChoiceMenu from './ChoiceMenu';
 import PageActions from '../PageActions';
 import { useWindowVisible } from '../visibility';
@@ -83,7 +89,7 @@ function PrinterFleet({printers,onSelect}:{printers:PrinterRecord[];onSelect:(id
     <ul>{shown.map(item=>{
       const s=item.status;const fresh=item.profile.enabled&&live(s);
       return <li key={item.profile.id}><button className="printer-fleet-row" aria-label={'查看打印机 '+item.profile.name} onClick={()=>onSelect(item.profile.id)}>
-        <span className="printer-fleet-device"><Printer3D size={20}/><span><strong title={item.profile.name}>{item.profile.name}</strong><small>{fromCloud(item)?'云端':kinds[item.profile.kind]}</small></span></span>
+        <span className="printer-fleet-device"><Printer3D size={20}/><span><strong title={item.profile.name}>{item.profile.name}</strong><small>{printerSource(item)}</small></span></span>
         <span className="printer-fleet-task">
           <StatusLabel item={item}/>
           {fresh&&<span className="printer-fleet-job" title={s.jobName||undefined}>{s.jobName||(s.state==='idle'?'暂无打印任务':'暂无任务信息')}</span>}
@@ -115,9 +121,13 @@ export default function PrintersPage() {
   const cloud=useBambuCloud(native,visible);
   const remote=cloud.data.printers;
   // Keep the selected route stable. Never redirect a command to another connection.
-  const combined=[...local.printers];
-  for(const device of remote){const i=combined.findIndex(p=>p.profile.kind==='bambu'&&p.profile.serial.toUpperCase()===device.profile.serial.toUpperCase());
-    if(i<0)combined.push(device);else if(!live(combined[i].status)&&live(device.status))combined[i]=device;}
+  const combined:PrinterRecord[]=[];
+  const rank=(p:PrinterRecord)=>(live(p.status)?8:0)+(fromCloud(p)?0:4)+(p.profile.allowControl?2:0)+(p.profile.id.startsWith('screen/')&&!screenCloud(p)?1:0);
+  for (const device of [...local.printers,...remote]) {
+    const i=combined.findIndex(p=>sameEndpoint(p.profile,device.profile));
+    if (i<0) combined.push(device);
+    else if (rank(device)>rank(combined[i])) combined[i]=device;
+  }
   const workspace={...local,printers:combined};
   const newPrinter=(found:PrinterDiscoveryCandidate|null=null)=>{
     setDiscovering(false);setCandidate(found);setEditing('new');
@@ -128,13 +138,27 @@ export default function PrintersPage() {
   const active = useRef(true);
   const mutating = useRef(false);
   const readVersion=useRef(0);
+  const reading=useRef<number|null>(null);
   const load = useCallback(async () => {
+    if (!active.current || mutating.current || reading.current===readVersion.current) return;
     const version=++readVersion.current;
-    try { const next = await command<PrinterWorkspace>('get_printer_workspace'); if (active.current && version===readVersion.current && !mutating.current) { setWorkspace(next); setLoadError(''); } }
-    catch (error) { if (active.current&&version===readVersion.current) setLoadError(errorText(error)); }
-    finally { if (active.current&&version===readVersion.current) setLoading(false); }
+    reading.current=version;
+    try {
+      const next = await command<PrinterWorkspace>('get_printer_workspace');
+      if (active.current && version===readVersion.current && !mutating.current) { setWorkspace(next); setLoadError(''); }
+    } catch (error) { if (active.current&&version===readVersion.current) setLoadError(errorText(error)); }
+    finally {
+      if (reading.current===version) reading.current=null;
+      if (active.current&&version===readVersion.current) setLoading(false);
+    }
   }, []);
-  useEffect(() => { active.current = true; if (!visible) return; void load(); const timer = window.setInterval(() => { if (!document.hidden && !mutating.current) void load(); }, 5000); return () => { active.current = false; window.clearInterval(timer); }; }, [load, visible]);
+  useEffect(() => {
+    active.current=true;
+    if (!visible) return;
+    void load();
+    const timer=window.setInterval(()=>{if (!document.hidden) void load();},5000);
+    return ()=>{ active.current=false; readVersion.current++; window.clearInterval(timer); };
+  },[load,visible,app.device.connected]);
   const record=[...local.printers,...remote].find(item=>item.profile.id===selected);
   const remoteSelected=record&&fromCloud(record);
   const files=fileResult?.printerId===selected?fileResult.data:null;
@@ -149,6 +173,7 @@ export default function PrintersPage() {
   const control = async (item: PrinterRecord, action: PrinterAction, confirmed = false) => {
     readVersion.current++;setBusy(true); mutating.current = true;
     try {
+      if(screenCloud(item)) return;
       if(fromCloud(item)){
         if(action!=='lightOn'&&action!=='lightOff')throw new Error('请通过拓竹官方应用控制任务');
         await command('bambu_light',{id:item.profile.id,on:action==='lightOn'});await cloud.run({action:'view'});notify('已确认照明状态','success');return;
@@ -173,7 +198,7 @@ export default function PrintersPage() {
     {loadError && <div className="inline-error">{loadError}<button className="text-button" onClick={() => void load()}>重新读取</button></div>}
     {loading&&!remote.length ? <section className="desk-printer-empty" role="status"><LoaderCircle className="spin" size={22}/><h2>正在读取打印机</h2></section> : !workspace.printers.length ? <section className="desk-printer-empty empty-fleet"><Printer3D size={40} strokeWidth={1.4}/><div><h2>还没有打印机</h2><p>{native?'扫描局域网或手动添加设备。':'使用演示配置预览打印机面板。'}</p></div></section> : !record||!status?<PrinterFleet printers={workspace.printers} onSelect={openPrinter}/>:<section className="printer-machine">
       <header className="printer-machine-header"><button className="text-button" onClick={()=>setSelected('')}><ArrowLeft size={15}/>打印机总览</button>
-        <div className="printer-machine-heading"><div><h2>{record.profile.name}</h2><p>{remoteSelected?'云端':kinds[record.profile.kind]}</p></div><StatusLabel item={record}/></div>
+        <div className="printer-machine-heading"><div><h2>{record.profile.name}</h2><p>{printerSource(record)}</p></div><StatusLabel item={record}/></div>
       </header>
       <div className="desk-tabs" role="group" aria-label="打印机详情视图">{([{id:'status',label:'设备状态'},{id:'job',label:'设备文件'},{id:'connection',label:'连接设置'}] as const).filter(item=>!remoteSelected||item.id!=='job').map(item=><button key={item.id} aria-pressed={tab===item.id} onClick={()=>setTab(item.id)}>{item.label}</button>)}</div>
         <div className="detail-body">
@@ -202,15 +227,15 @@ export default function PrintersPage() {
               <button className="text-button printer-readonly" onClick={()=>setTab('connection')}>DSC 仅查看 · 设置控制权限 <ChevronRight size={14}/></button>}
           </>}
           {tab==='job'&&<><div className="split-heading"><h3>设备文件</h3><button className="button button-small" disabled={busy} onClick={async () => { setBusy(true); try { const id=record.profile.id;setFileResult({printerId:id,data:await command<PrinterFiles>('get_printer_files',{id})}); } catch (error) { notify(errorText(error), 'error'); } finally { setBusy(false); } }}><FileText size={14} />读取文件列表</button></div>{files ? <><p className="controls-note">{files.message}</p>{files.supported && files.files.length > 0 && <div className="table-wrap"><table><thead><tr><th>文件名</th><th>大小</th><th>修改时间</th></tr></thead><tbody>{files.files.map(file => <tr key={file.path}><td>{file.name}</td><td>{file.sizeBytes === null ? '—' : `${(file.sizeBytes / 1024).toFixed(1)} KB`}</td><td>{formatDate(file.modifiedAt)}</td></tr>)}</tbody></table></div>}{files.supported && !files.files.length && <p className="controls-note">设备未返回文件。</p>}</> : <p className="controls-note">按需读取，当前不支持从此处上传或启动文件。</p>}</>}
-          {tab==='connection'&&remoteSelected&&<><dl className="info-list"><div><dt>来源</dt><dd>云端 · {cloud.data.region==='cn'?'中国大陆':'国际区'}</dd></div><div><dt>设备序列号</dt><dd>{record.profile.serial}</dd></div><div><dt>最近状态</dt><dd>{status.updatedAt?formatDate(status.updatedAt):'等待实时报告'}</dd></div></dl><div className="printer-controls"><OfficialControls/></div></>}
-          {tab === 'connection' && !remoteSelected&& <><dl className="info-list"><div><dt>协议</dt><dd>{kinds[record.profile.kind]}</dd></div><div><dt>地址</dt><dd>{record.profile.address}</dd></div>{record.profile.kind === 'bambu' && <div><dt>序列号</dt><dd>{record.profile.serial || '未配置'}</dd></div>}<div><dt>访问凭据</dt><dd>{record.secretConfigured ? '已保存在系统凭据中' : '未配置'}</dd></div><div><dt>轮询周期</dt><dd>{record.profile.pollIntervalSeconds} 秒</dd></div><div><dt>DSC 本机控制</dt><dd>{record.profile.allowControl ? '已允许' : '关闭，仅查看'}</dd></div>{record.profile.kind==='bambu'&&<><div><dt>设备端控制权限</dt><dd>{status.controlAccess==='available'?'已开放':status.controlAccess==='signed-required'||status.controlAccess==='restricted'?'任务仅可查看':'等待上报'}</dd></div></>}</dl><details className="printer-connection-diagnostics"><summary>连接诊断</summary><dl className="info-list"><div><dt>固件版本</dt><dd>{status.firmware||'未提供'}</dd></div><div><dt>最后成功读取</dt><dd>{status.updatedAt?formatDate(status.updatedAt):'—'}</dd></div><div><dt>最近尝试</dt><dd>{formatDate(status.lastAttemptAt)}</dd></div></dl>{record.profile.certificateFingerprint && <div className="certificate-box"><p>TLS 证书 SHA-256 指纹</p><code>{record.profile.certificateFingerprint}</code></div>}</details><div className="printer-controls"><button className="button" onClick={() => setEditing(record)}><Settings2 size={15} />编辑连接</button><button className="button danger-text" onClick={() => setRemoving(record)}><Trash2 size={15} />删除配置</button></div></>}
+          {tab==='connection'&&remoteSelected&&<><dl className="info-list"><div><dt>来源</dt><dd>{printerSource(record)} · {screenCloud(record)?record.profile.address:cloud.data.region==='cn'?'中国大陆':'国际区'}</dd></div><div><dt>设备序列号</dt><dd>{record.profile.serial}</dd></div><div><dt>最近状态</dt><dd>{status.updatedAt?formatDate(status.updatedAt):'等待实时报告'}</dd></div></dl><div className="printer-controls"><OfficialControls/></div></>}
+          {tab === 'connection' && !remoteSelected&& <><dl className="info-list"><div><dt>协议</dt><dd>{kinds[record.profile.kind]}</dd></div><div><dt>地址</dt><dd>{record.profile.address}</dd></div>{record.profile.kind === 'bambu' && <div><dt>序列号</dt><dd>{record.profile.serial || '未配置'}</dd></div>}<div><dt>访问凭据</dt><dd>{record.secretConfigured ? (record.profile.id.startsWith('screen/')?'已保存在实体屏':'已保存在系统凭据中') : '未配置'}</dd></div><div><dt>轮询周期</dt><dd>{record.profile.pollIntervalSeconds} 秒</dd></div><div><dt>DSC 本机控制</dt><dd>{record.profile.allowControl ? '已允许' : '关闭，仅查看'}</dd></div>{record.profile.kind==='bambu'&&<><div><dt>设备端控制权限</dt><dd>{status.controlAccess==='available'?'已开放':status.controlAccess==='signed-required'||status.controlAccess==='restricted'?'任务仅可查看':'等待上报'}</dd></div></>}</dl><details className="printer-connection-diagnostics"><summary>连接诊断</summary><dl className="info-list"><div><dt>固件版本</dt><dd>{status.firmware||'未提供'}</dd></div><div><dt>最后成功读取</dt><dd>{status.updatedAt?formatDate(status.updatedAt):'—'}</dd></div><div><dt>最近尝试</dt><dd>{formatDate(status.lastAttemptAt)}</dd></div></dl>{record.profile.certificateFingerprint && <div className="certificate-box"><p>TLS 证书 SHA-256 指纹</p><code>{record.profile.certificateFingerprint}</code></div>}</details><div className="printer-controls"><button className="button" onClick={() => setEditing(record)}><Settings2 size={15} />编辑连接</button><button className="button danger-text" onClick={() => setRemoving(record)}><Trash2 size={15} />删除配置</button></div></>}
         </div>
     </section>}
     {!!events.length && <details className="printer-adapter-details"><summary>操作记录</summary><div className="table-wrap"><table><thead><tr><th>时间</th><th>打印机</th><th>操作</th><th>结果</th></tr></thead><tbody>{events.map(event => <tr key={event.id}><td>{formatDate(event.at)}</td><td>{workspace.printers.find(item => item.profile.id === event.printerId)?.profile.name || event.printerId}</td><td>{actionLabels[event.action as PrinterAction] || event.action}</td><td>{event.message}</td></tr>)}</tbody></table></div></details>}
     {!native&&<p className="page-note">演示模式 · 仅保存配置</p>}
-    {discovering&&<PrinterDiscovery supported={native} printers={local.printers} onClose={()=>setDiscovering(false)} onManual={()=>newPrinter()} onPick={found=>newPrinter(found)} onView={id=>{openPrinter(id);setDiscovering(false);}}/>}
+    {discovering&&<PrinterDiscovery supported={native} printers={local.printers.filter(p=>!screenCloud(p))} onClose={()=>setDiscovering(false)} onManual={()=>newPrinter()} onPick={found=>newPrinter(found)} onView={id=>{openPrinter(id);setDiscovering(false);}}/>}
     {editing&&<PrinterEditor native={native} cloud={cloud} onCloudDone={()=>{setSelected('');setEditing(null);setCandidate(null);}} record={editing==='new'?undefined:editing} candidate={editing==='new'?candidate:null} onClose={()=>{setEditing(null);setCandidate(null);}} onSave={async(profile,secret)=>{
-      const existing=candidate&&local.printers.find(item=>sameEndpoint(item.profile,profile));
+      const existing=candidate&&local.printers.find(item=>!screenCloud(item)&&sameEndpoint(item.profile,profile));
       if(existing){setSelected(existing.profile.id);setTab('connection');setEditing(null);setCandidate(null);notify('这台打印机已添加。','info');return true;}
       const saved=await mutate('save_printer',{profile,...(secret!==undefined?{secret}:{})});
       if(!saved)return false;
@@ -237,13 +262,14 @@ function addressKey(address:string){
   const trimmed=address.trim();
   try{
     const url=new URL(trimmed.includes('://')?trimmed:'http://'+trimmed);
-    return url.origin+url.pathname.replace(/\/+$/,'')+url.search;
+    return url.host+url.pathname.replace(/\/+$/,'')+url.search;
   }catch{return trimmed;}
 }
 function sameEndpoint(left:PrinterEndpoint,right:PrinterEndpoint){
   if(left.kind!==right.kind)return false;
-  return addressKey(left.address)===addressKey(right.address)||
-    (left.kind==='bambu'&&!!left.serial.trim()&&left.serial.trim().toUpperCase()===right.serial.trim().toUpperCase());
+  if (left.kind==='bambu'&&left.serial.trim()&&right.serial.trim())
+    return left.serial.trim().toUpperCase()===right.serial.trim().toUpperCase();
+  return !!left.address.trim()&&addressKey(left.address)===addressKey(right.address);
 }
 type ScanPhase='searching'|'cancelling'|'complete'|'cancelled'|'error';
 function PrinterDiscovery({supported,printers,onClose,onManual,onPick,onView}:{

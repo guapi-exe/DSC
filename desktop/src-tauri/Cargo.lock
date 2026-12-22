@@ -4638,7 +4638,7 @@ dependencies = [
 
 [[package]]
 name = "t113-desk"
-version = "0.9.1-preview.3"
+version = "0.9.2-preview.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

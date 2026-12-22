@@ -11,8 +11,10 @@ pub const BUILTINS: &[&str] = &[
     "clock",
     "ai-usage",
     "system",
+    "pc-monitor",
     "notes",
     "printers",
+    "weather",
 ];
 pub struct Store {
     pub file: PathBuf,
@@ -295,7 +297,7 @@ pub fn merge_device_settings(base: &DeviceSettings, patch: &serde_json::Value, c
         let object = base.as_object_mut().ok_or("设备设置结构无效")?;
         for (key, value) in patch.as_object().ok_or("设备设置修改格式无效")? {
             let target = object.get_mut(key).ok_or_else(|| format!("未知设备设置：{key}"))?;
-            if target.is_object() {
+            if key=="cardSpans" { *target=value.clone(); } else if target.is_object() {
                 merge(target, value)?;
             } else {
                 *target = value.clone();
@@ -311,6 +313,7 @@ pub fn merge_device_settings(base: &DeviceSettings, patch: &serde_json::Value, c
 }
 pub fn validate_device_settings(s: &DeviceSettings, cards: &[InstalledCard]) -> Result<()> {
     crate::display::validate(&s.idle_clock)?;
+    s.idle_policy.validate()?;
     if !["wired", "wireless"].contains(&s.secondary_display.mode.as_str())
         || !["quality", "balanced", "fast", "original"].contains(&s.secondary_display.profile.as_str())
         || ![30, 45, 60].contains(&s.secondary_display.fps_limit) {
@@ -327,13 +330,16 @@ pub fn validate_device_settings(s: &DeviceSettings, cards: &[InstalledCard]) -> 
     {
         return Err("设备设置超出允许范围".into());
     }
-    if !["UTC", "Asia/Shanghai", "Asia/Tokyo"].contains(&s.time_zone.as_str()) {
-        return Err("当前设备仅支持 UTC、Asia/Shanghai、Asia/Tokyo".into());
+    if !crate::zones::supported(&s.time_zone) {
+        return Err("未知设备时区".into());
     }
     s.time_zone
         .parse::<chrono_tz::Tz>()
         .map_err(|_| "未知 IANA 时区".to_string())?;
     let mut seen = HashSet::new();
+    if s.card_spans.len()>64 || s.card_spans.iter().any(|(id,n)| !valid_id(id)||!matches!(n,1|2|4)) {
+        return Err("卡片尺寸无效".into());
+    }
     for id in &s.card_order {
         if !seen.insert(id) || !cards.iter().any(|c| c.manifest.id == *id) {
             return Err("卡片顺序含重复或未知 ID".into());
@@ -392,6 +398,7 @@ pub fn normalize_order(state: &mut AppState) {
         .settings
         .card_order
         .retain(|id| ids.contains(id) && seen.insert(id.clone()));
+    state.settings.card_spans.retain(|id,_| ids.contains(id));
     for id in ids {
         if !state.settings.card_order.contains(&id) {
             state.settings.card_order.push(id);
@@ -424,10 +431,12 @@ mod tests {
         let original = DeviceSettings::default();
         let before = serde_json::to_value(&original).unwrap();
         let next = merge_device_settings(&original, &serde_json::json!({
-            "brightness": 64, "idleClock": {"brightness": 6}
+            "brightness": 64, "idleClock": {"brightness": 6}, "cardSpans":{"clock":2,"pc-monitor":4},"quietNotifications":true
         }), &[]).unwrap();
         let next_json = serde_json::to_value(next).unwrap();
         assert_eq!(next_json["brightness"], 64);
+        assert_eq!(next_json["cardSpans"]["pc-monitor"], 4);
+        assert_eq!(next_json["quietNotifications"], true);
         assert_eq!(next_json["idleClock"]["brightness"], 6);
         for (key, value) in before["idleClock"].as_object().unwrap() {
             if key != "brightness" { assert_eq!(&next_json["idleClock"][key], value); }
@@ -435,6 +444,8 @@ mod tests {
         assert_eq!(next_json["secondaryDisplay"], before["secondaryDisplay"]);
         assert_eq!(serde_json::to_value(&original).unwrap(), before);
         for invalid in [
+            serde_json::json!({"cardSpans":{"clock":3}}),
+            serde_json::json!({"cardSpans":{"bad/id":1}}),
             serde_json::json!({"brightness": 0}),
             serde_json::json!({"brightness": "64"}),
             serde_json::json!({"idleClock": {"brightness": 101}}),
@@ -528,6 +539,8 @@ mod tests {
         state.settings.secondary_display.profile = "fast".into();
         assert!(validate_device_settings(&state.settings, &state.cards).is_ok());
         state.settings.time_zone = "Europe/Paris".into();
+        assert!(validate_device_settings(&state.settings, &state.cards).is_ok());
+        state.settings.time_zone = "Mars/Olympus".into();
         assert!(validate_device_settings(&state.settings, &state.cards).is_err());
     }
     #[test]

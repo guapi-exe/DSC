@@ -4,7 +4,7 @@
 export interface StreamingConfig {
   schemaVersion: 1; source: 'extended';
   senderPath: string; pythonPath: string; serial: string; address: string;
-  transport: 'auto' | 'usb' | 'wifi'; codec: 'auto' | 'lossless'; fps: number;
+  transport: 'auto' | 'usb' | 'wifi'; codec: 'auto' | 'ultra'; fps: number;
   profile: 'quality'|'balanced'|'fast'|'original'; autoStart: boolean;
 }
 export interface StreamingDependency { id: string; status: 'ready'|'missing'|'unknown'; message: string }
@@ -34,6 +34,7 @@ export interface StreamingWorkspace {
     message: string; transport: 'usb'|'wifi'|null;
     /** Count increases only after a matching receiver acknowledgement. */
     framesAcknowledged: number|null; checkedAt: string|null;
+    targetMbps?:number|null; videoMbps?:number|null; ultraActive?:boolean; rgb888Ready?:boolean;
     contentFps?:number;ackP95Ms?:number|null;captureBackend?:string|null;videoWidth?:number|null;videoHeight?:number|null;encoder?:string|null;
   };
   capabilities: { extendedDesktop: true; mirror: false; videoPetOverlay: false };

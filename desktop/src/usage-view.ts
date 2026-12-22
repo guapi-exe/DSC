@@ -1,3 +1,4 @@
+import { zoneTime } from './zones';
 import type { UsageDay, UsageSplit, UsageSummary } from './types';
 
 export const tokenFields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'] as const;
@@ -24,7 +25,8 @@ const atMidnight = (iso: string) => Date.parse(iso + 'T00:00:00Z');
 const dateKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 export function localDate(timeZone: string, now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const local = zoneTime(timeZone, now);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: local.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(local.date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value;
   return `${part('year')}-${part('month')}-${part('day')}`;
 }

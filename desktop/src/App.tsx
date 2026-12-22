@@ -1,9 +1,11 @@
+import { WeatherCity } from './WeatherCity';
+import { isDeviceZone } from './zones';
 import { useDesktopUpdate } from './desktopUpdate';
 import { Printer3D } from './Printer3D';
 import { useWindowVisible } from './visibility';
 import { lazy, Suspense, useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { StickyNote, Activity, Timer, Blocks, BookOpen, ChartColumn, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Clock3, Code2, FolderOpen, Grid2X2, Info, LayoutDashboard, LoaderCircle, Monitor, MonitorSmartphone, Network, CircuitBoard, Terminal, Workflow, PanelLeftClose, PanelLeftOpen, Plug, RefreshCw, Settings, Settings2, ShieldCheck, X } from 'lucide-react';
-import { chooseExportPath, chooseFile, command, desktopRuntime } from './bridge';
+import { chooseExportPath, chooseFile, command, desktopRuntime, canSendDesktop } from './bridge';
 import { BoardView, extensionPage, RegistryContext, useRegistry } from './extensions';
 import { ThemeChoice } from './appearance';
 import {changedSettings,draftSettings} from './deviceDraft';
@@ -46,7 +48,7 @@ const pages: Array<{ id: Page; label: string; icon: typeof Monitor; sub: string 
   { id: 'device-status', label: '设备状态', icon: Activity, sub: '查看设备负载、连接状态与硬件信息。' },
   { id:'notes',label:'桌面便签',icon:StickyNote,sub:'记录想法、管理待办，保存在设备上。' },
   { id: 'clock', label: '时钟', icon: Timer, sub: '查看设备时间，使用计时器、秒表与闹钟。' },
-  { id: 'screensaver', label: '时钟屏保', icon: Clock3, sub: '闲置时显示低亮时钟，操作后恢复原亮度。' },
+  { id: 'screensaver', label: '屏保与唤醒', icon: Clock3, sub: '设置亮屏时段、闲置时间与唤醒方式。' },
   { id: 'dashboard', label: '分析看板', icon: ChartNoAxesCombined, sub: '在本机按来源、模型和时间分析用量，自定义组件与布局。' },
   { id: 'usage', label: 'AI 用量', icon: ChartColumn, sub: '查看输入、输出与缓存构成，以及各工具和模型的使用趋势。' },
   { id: 'application', label: '应用设置', icon: Settings, sub: '管理软件更新、启动方式与后台采集。' },
@@ -150,7 +152,7 @@ export default function App() {
         if (!Number.isInteger(settings.brightness) || settings.brightness < 5 || settings.brightness > 100) throw new Error('屏幕亮度应为 5～100。');
         if (!Number.isInteger(settings.carouselSeconds) || settings.carouselSeconds < 2 || settings.carouselSeconds > 86400) throw new Error('轮播间隔应为 2～86400 秒。');
         if (!Number.isInteger(settings.fpsLimit) || settings.fpsLimit < 1 || settings.fpsLimit > 60) throw new Error('刷新帧率上限应为 1～60 FPS。');
-        if (!['UTC', 'Asia/Shanghai', 'Asia/Tokyo'].includes(settings.timeZone)) throw new Error('设备当前支持 UTC、Asia/Shanghai、Asia/Tokyo 三个时区。');
+        if (!isDeviceZone(settings.timeZone)) throw new Error('请在设备设置中选择有效的时区。');
       }
       const next = await command<AppState>(name, args);
       currentState.current=next;
@@ -257,7 +259,7 @@ export default function App() {
   const custom=extra.find(p=>p.id===page);
   const View=views[page as keyof typeof views];
   const heading=currentPage||{label:'扩展页面不可用',icon:LayoutDashboard,sub:'扩展已停用或移除。'};
-  return <RegistryContext.Provider value={extensions}><DeskContext.Provider value={{ app, softwareUpdate, busy, update, saveSettings, deviceSettings:effectiveSettings,orientation:orientation?{...orientation,...orientPatch}:null,editOrientation,editDeviceSettings,pendingDeviceSync,notify, navigate, registerDirty, holdNavigation, guardNavigation:transition, configureCard: setCardSettings, editCard, importCard, exportCard, connect: () => setConnectOpen(true) }}>
+  return <RegistryContext.Provider value={extensions}><DeskContext.Provider value={{ app, softwareUpdate, busy, update, saveSettings, deviceSettings:effectiveSettings,orientation:orientation?{...orientation,...orientPatch}:null,editOrientation,editDeviceSettings,pendingDeviceSync,syncDevice:sync,notify, navigate, registerDirty, holdNavigation, guardNavigation:transition, configureCard: setCardSettings, editCard, importCard, exportCard, connect: () => setConnectOpen(true) }}>
     <div className={`dsc-shell${compactNav ? ' compact-nav' : ''}`}>
       <aside className="app-rail">
         <div className="rail-head">
@@ -269,7 +271,7 @@ export default function App() {
           </button>
         </div>
         <nav className="rail-nav" aria-label="主导航">
-          <div className="rail-section">{sections.slice(0,3).map(sectionLink)}</div>
+          <div className="rail-section">{sections.slice(0,canSendDesktop?3:2).map(sectionLink)}</div>
           <div className="rail-section">{sections.slice(3,7).map(sectionLink)}</div>
           {!!extra.length&&<div className="rail-section">{extra.map(r=>sectionLink({label:r.label,icon:r.icon,tabs:[r.id]}))}</div>}
           <div className="rail-section rail-secondary">{sections.slice(7).map(sectionLink)}</div>
@@ -297,7 +299,7 @@ export default function App() {
           {(app.demoMode || !desktopRuntime) && <div className="demo-banner"><Info size={16} /><span>{desktopRuntime ? '演示模式：样例数据已标识。' : '浏览器演示 · 示例数据，修改仅保存在本机。'}</span>{desktopRuntime && <button onClick={() => void update('set_demo_mode', { enabled: false }, '已退出演示模式。')}>退出演示</button>}</div>}
           {desktopRuntime&&!app.demoMode&&app.device.connected&&app.syncWarning&&<div role="status" className="inline-error">自动同步暂缓 · {app.syncWarning}</div>}
           <Suspense fallback={<p role="status" className="page-note">正在载入页面…</p>}>
-          {custom?<BoardView key={custom.id} board={custom.board} extensionId={custom.id.slice("extension:".length)}/>:!View?<button className="button" onClick={()=>navigate('extensions')}>返回扩展中心</button>:page==='workshop'?<Workshop key={editor.revision} cardId={editor.id}/>:<View/>}
+          {custom?<BoardView key={custom.id} board={custom.board} extensionId={custom.id.slice("extension:".length)}/>:!View?<button className="button" onClick={()=>navigate('extensions')}>返回扩展中心</button>:page==='workshop'?<Workshop key={editor.revision} cardId={editor.id}/>:<View key={page==='printers'?app.device.id:page}/>}
           </Suspense>
         </main>
 
@@ -316,5 +318,6 @@ import { useDesk as useContextValue } from './context';
 function CardSettingsDialog({ card, onClose }: { card: InstalledCard; onClose: () => void }) {
   const { update, busy, navigate, editCard, exportCard } = useContextValue();
   const [settings, setSettings] = useState<Record<string, unknown>>(Object.fromEntries(card.manifest.settings.map(s => [s.key, card.settings[s.key] ?? s.default ?? (s.type === 'boolean' ? false : '')])));
+  if(card.builtin && card.manifest.id==='weather')return <WeatherCity onClose={onClose}/>;
   return <Modal title={card.manifest.name} subtitle={card.manifest.description} onClose={onClose}><div className="form-body"><div className="card-details"><CardIcon card={card} size={24} /><div><strong>{card.builtin ? '官方内置卡片' : '自定义卡片'}</strong><small>{card.manifest.author} · v{card.manifest.version}</small></div><span className="tag">{card.manifest.entry}</span></div>{card.lastError && <div className="notice error-notice"><Info size={16} />{card.lastError}</div>}{card.manifest.settings.map(setting => <label className="field-label" key={setting.key}><span>{setting.label}</span>{setting.type === 'boolean' ? <Toggle label={setting.label} checked={Boolean(settings[setting.key])} onChange={value => setSettings(old => ({ ...old, [setting.key]: value }))} /> : setting.type === 'select' ? <select value={String(settings[setting.key] ?? '')} onChange={e => setSettings(old => ({ ...old, [setting.key]: e.target.value }))}>{setting.options?.map(option => <option key={option}>{option}</option>)}</select> : setting.type === 'number' ? <input type="number" min={setting.min} max={setting.max} value={Number(settings[setting.key] ?? 0)} onChange={e => setSettings(old => ({ ...old, [setting.key]: Number(e.target.value) }))} /> : <textarea rows={3} value={String(settings[setting.key] ?? '')} onChange={e => setSettings(old => ({ ...old, [setting.key]: e.target.value }))} />}</label>)}{!card.manifest.settings.length && <p className="field-help">这张卡片无需额外显示设置，数据会在同步后自动更新。</p>}{['ai', 'finance'].includes(card.manifest.category) && <button className="button full-width" onClick={() => { onClose(); navigate('data'); }}><FolderOpen size={16} />管理数据来源</button>}<div className="permission-list"><span>卡片权限</span>{card.manifest.permissions.map(p => <code key={p}>{p}</code>)}</div><div className="modal-actions"><button className="button" onClick={() => void exportCard(card.manifest.id)}>导出</button><button className="button" onClick={() => { onClose(); editCard(card); }}>查看代码</button><button className="button primary" disabled={busy} onClick={async () => { if (await update('save_card_settings', { id: card.manifest.id, settings }, '卡片设置已保存。同步后在设备上生效。')) onClose(); }}>保存设置</button></div></div></Modal>;
 }

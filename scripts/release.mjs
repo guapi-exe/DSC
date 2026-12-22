@@ -25,7 +25,7 @@ const [mode, value, arg] = process.argv.slice(2);
 const tag = process.env.GITHUB_REF_NAME;
 const configPath = join(native, 'tauri.conf.json');
 const config = JSON.parse(read(configPath));
-function taggedVersion() {
+function taggedVersion(tag = process.env.GITHUB_REF_NAME) {
   assert(tag && tag.length <= 64 && /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[a-zA-Z][a-zA-Z0-9-]*(?:\.(?:0|[1-9]\d*|[a-zA-Z][a-zA-Z0-9-]*))*)?$/.test(tag), 'Use v1.2.3 or v1.2.3-beta.1');
   return tag.slice(1);
 }
@@ -58,9 +58,10 @@ function prepare() {
   changeVersion(join(native, 'Cargo.lock'), /(^name = "t113-desk"\r?\nversion = ")[^"\r\n]+"/gm, version);
   save(configPath, config); save(pkg, npm); save(lock, deps);
 }
-function collect(platform, out) {
+function collect(platform, out, testBuild = false) {
   const formatsForOS = platforms[platform];
-  assert(formatsForOS && config.version === taggedVersion());
+  const version = testBuild ? taggedVersion('v' + config.version) : taggedVersion();
+  assert(formatsForOS && config.version === version);
   const local = (process.platform === 'win32' ? 'windows' : process.platform) + '-' + ({x64:'x86_64',arm64:'aarch64'}[process.arch]);
   assert.equal(local, platform, 'Mismatched runner architecture');
   const source = join(process.env.CARGO_TARGET_DIR || join(native, 'target'), 'release', 'bundle');
@@ -76,6 +77,7 @@ function collect(platform, out) {
     copyFileSync(from, to);
     if (signed && ext === formatsForOS[0]) copyFileSync(from + '.sig', to + '.sig');
   }
+  if (testBuild) writeChecksums(out, readdirSync(out));
 }
 function aggregate(out) {
   const version = taggedVersion();
@@ -96,11 +98,18 @@ function aggregate(out) {
   const signed = Object.keys(targets).length;
   assert(signed === 0 || signed === Object.keys(platforms).length, 'Incomplete set of update signatures');
   assert.deepEqual(readdirSync(out).sort(), [...wanted].sort(), 'Incomplete or unexpected release files');
+  // One offline companion per release, outside the native updater matrix.
+  const browser = 'DSC-USB.html';
+  copyFileSync(join(root, 'tools', browser), join(out, browser));
+  wanted.add(browser);
   if (signed) {
     save(join(out,'latest.json'), {version, notes: 'DSC ' + tag, pub_date: new Date().toISOString(), platforms: targets});
     wanted.add('latest.json');
   }
-  const checksums = [...wanted].sort().map(file => {
+  writeChecksums(out, wanted);
+}
+function writeChecksums(out, files) {
+  const checksums = [...files].sort().map(file => {
     const path = join(out, file);
     assert(statSync(path).size > 0, 'Empty artifact: ' + file);
     return createHash('sha256').update(readFileSync(path)).digest('hex') + '  ' + file;
@@ -108,6 +117,6 @@ function aggregate(out) {
   writeFileSync(join(out, 'SHA256SUMS'), checksums.join('\n') + '\n');
 }
 if (mode === 'prepare') prepare();
-else if (mode === 'collect') collect(value, resolve(arg));
+else if (mode === 'collect' || mode === 'collect-test') collect(value, resolve(arg), mode === 'collect-test');
 else if (mode === 'aggregate') aggregate(resolve(value));
-else throw Error('Expected prepare, collect <platform> <out>, or aggregate <out>');
+else throw Error('Expected prepare, collect[-test] <platform> <out>, or aggregate <out>');

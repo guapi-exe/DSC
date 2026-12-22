@@ -265,6 +265,22 @@ pub fn save_usage_config(root: &Path, c: UsageConfig) -> Result<UsageWorkspace> 
     workspace(s.config.clone(), &s.index)
 }
 pub fn refresh_native_usage(root: &Path) -> Result<UsageWorkspace> {
+    let s = refresh_index(root, true)?;
+    workspace(s.config.clone(), &s.index)
+}
+// The visible rate tile only needs recent deltas. Reuse the incremental cursors;
+// leave disk checkpoints, full history and network quotas on their usual cadence.
+pub fn visible_rate(root: &Path) -> Result<Option<UsageRate>> {
+    let prior = snapshot(root)?;
+    let fresh = prior.index.collected_at.as_deref()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .is_some_and(|t| (0..12).contains(&(Utc::now().timestamp()-t.timestamp())));
+    let s = if fresh { prior } else { refresh_index(root, false)? };
+    if incomplete(&status(&s.config,&s.index)) { return Ok(None); }
+    let rows = events(&s.config,&s.index);
+    Ok(rate_at(s.index.collected_at.as_deref(),Utc::now(),rows.values().map(|(e,_)| *e)))
+}
+fn refresh_index(root: &Path, persist: bool) -> Result<Arc<Snapshot>> {
     let _guard = MUTATION.try_lock().map_err(|_| "用量刷新正在进行")?;
     let old = snapshot(root)?;
     let c = old.config.clone();
@@ -297,10 +313,11 @@ pub fn refresh_native_usage(root: &Path) -> Result<UsageWorkspace> {
         }
     }
     i.collected_at = Some(Utc::now().to_rfc3339());
-    write(&directory(root).join("config.json"), &c)?;
-    write(&directory(root).join("index.json"), &i)?;
-    let s = publish(root, c, i);
-    workspace(s.config.clone(), &s.index)
+    if persist {
+        write(&directory(root).join("config.json"), &c)?;
+        write(&directory(root).join("index.json"), &i)?;
+    }
+    Ok(publish(root, c, i))
 }
 // Only run extra slices for logs that can actually advance. An unfinished
 // final line, a disabled source or an empty directory must not cause a loop.
@@ -414,7 +431,7 @@ fn analysis(c: &UsageConfig, i: &Index, filter: UsageFilter) -> Result<UsageQuer
         .time_zone
         .parse::<chrono_tz::Tz>()
         .map_err(|_| "统计时区无效")?;
-    let today = Utc::now().with_timezone(&tz).date_naive();
+    let today = crate::zones::local(Utc::now(), tz).date_naive();
     let date = |s: &Option<String>, fallback: NaiveDate| -> Result<NaiveDate> {
         match s {
             Some(v) => {
@@ -466,7 +483,7 @@ fn analysis(c: &UsageConfig, i: &Index, filter: UsageFilter) -> Result<UsageQuer
         let Some(dt) = chrono::DateTime::from_timestamp_millis(event.timestamp) else {
             continue;
         };
-        let local = dt.with_timezone(&tz);
+        let local = crate::zones::local(dt, tz);
         if local.date_naive() < from
             || local.date_naive() > to
             || (!filter.providers.is_empty() && !filter.providers.contains(&event.provider))
@@ -822,13 +839,37 @@ fn activity_year(
         coverage: coverage.into(),
     }
 }
+// All clients age the same one-second buckets, independent of page-open time.
+fn rate_at<'a>(collected: Option<&str>, now: chrono::DateTime<Utc>, rows: impl Iterator<Item=&'a Event>) -> Option<UsageRate> {
+    let at = chrono::DateTime::parse_from_rfc3339(collected?).ok()?;
+    let end = at.timestamp();
+    if !(0..60).contains(&(now.timestamp() - end)) { return None; }
+    let mut seconds = BTreeMap::<i64, UsageTotals>::new();
+    let mut recent = UsageTotals::default();
+    for e in rows {
+        let stamp = e.timestamp.div_euclid(1000);
+        if !e.session_aggregate && stamp > now.timestamp() - 60 && e.timestamp <= at.timestamp_millis() {
+            recent.add_event(e);
+            seconds.entry(stamp).or_default().add_event(e);
+        }
+    }
+    Some(UsageRate {
+        tokens_per_minute: recent.total_tokens,
+        output_tokens_per_minute: Some(recent.output_tokens),
+        requests_per_minute: recent.requests,
+        window_seconds: 60,
+        updated_at: at.to_rfc3339(),
+        updated_at_epoch: end,
+        samples: seconds.into_iter().map(|(t,v)| (t,v.total_tokens,v.output_tokens,v.requests)).collect(),
+    })
+}
 fn workspace(c: UsageConfig, i: &Index) -> Result<UsageWorkspace> {
     let tz = c
         .time_zone
         .parse::<chrono_tz::Tz>()
         .map_err(|_| "统计时区无效")?;
     let now = Utc::now();
-    let today = now.with_timezone(&tz).date_naive();
+    let today = crate::zones::local(now, tz).date_naive();
     let source_status = status(&c, i);
     let collection_warnings = source_status
         .iter()
@@ -854,13 +895,13 @@ fn workspace(c: UsageConfig, i: &Index) -> Result<UsageWorkspace> {
         "current"
     };
     let mut daily = BTreeMap::<NaiveDate, DailyTotals>::new();
-    let mut recent = UsageTotals::default();
+    let records = events(&c, i);
     // Deduplicate and parse timestamps once for all windows and both history views.
-    for (event, tool) in events(&c, i).values() {
+    for (event, tool) in records.values() {
         let Some(timestamp) = chrono::DateTime::from_timestamp_millis(event.timestamp) else {
             continue;
         };
-        let date = timestamp.with_timezone(&tz).date_naive();
+        let date = crate::zones::local(timestamp, tz).date_naive();
         if date > today || date < today - Duration::days(365) {
             continue;
         }
@@ -879,12 +920,6 @@ fn workspace(c: UsageConfig, i: &Index) -> Result<UsageWorkspace> {
             .or_default()
             .add_event(event);
         day.latest = Some(day.latest.unwrap_or(i64::MIN).max(event.timestamp));
-        if !event.session_aggregate
-            && event.timestamp > now.timestamp_millis() - 60_000
-            && event.timestamp <= now.timestamp_millis()
-        {
-            recent.add_event(event);
-        }
     }
     let mut q = range_query(
         &c,
@@ -929,22 +964,9 @@ fn workspace(c: UsageConfig, i: &Index) -> Result<UsageWorkspace> {
         model_series: trend_series(&daily, history_from, today, coverage == "complete", false),
     };
     let activity_year = activity_year(&daily, today, coverage == "complete", coverage);
-    let rate = if q.freshness == "current"
-        && i.collected_at
-            .as_ref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .is_some_and(|t| now.timestamp() - t.timestamp() < 90)
-    {
-        Some(UsageRate {
-            tokens_per_minute: recent.total_tokens,
-            requests_per_minute: recent.requests,
-            window_seconds: 60,
-            updated_at: now.to_rfc3339(),
-            updated_at_epoch: now.timestamp(),
-        })
-    } else {
-        None
-    };
+    let rate = if q.freshness == "current" {
+        rate_at(i.collected_at.as_deref(),now,records.values().map(|(e,_)| *e))
+    } else { None };
     let t = &q.totals;
     let summary = UsageSummary {
         source: "t113-native".into(),

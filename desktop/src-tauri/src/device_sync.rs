@@ -90,6 +90,7 @@ async fn shared_states(s:&AppState, remote:&Value, base:&Value, local:&Value)->R
     let mut hashes=json!({});
     let Some(entries)=remote["stateHashes"].as_object() else{return Ok((local.clone(),Value::Null))};
     for (id,hash) in entries{
+        if id=="weather" && remote["cards"][id]["builtin"]==true {continue;} // Transient keyboard and navigation only.
         if !store::valid_id(id)||!hash.as_str().is_some_and(|h|h.len()==64&&h.bytes().all(|b|b.is_ascii_hexdigit())){
             return Err("设备返回无效卡片状态摘要".into());
         }
@@ -143,7 +144,7 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
     let state=backend.snapshot()?;
     if state.demo_mode||!state.device.connected{return Ok(SyncProtocol::Current)}
     let path=file(backend,&state.device.id,"sync")?;
-    let old=load(&path)?;
+    let mut old=load(&path)?;
     let remote=match call(&state,Method::GET,"/v1/sync",None).await{
         Err(e) if e.ends_with("HTTP 404")=>{
             let _=crate::notes_commands::refresh_cache(backend,&state,None).await;
@@ -154,6 +155,14 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
     if remote["deviceId"]!=state.device.id||!remote["cards"].is_object(){return Err("同步设备身份不匹配".into())}
     let local_settings=json!(state.settings);
     let raw=&remote["settings"];
+    // The firmware migrates this top-level field. Absence means an older
+    // runtime which would otherwise accept the JSON but sleep all day.
+    if raw.get("idlePolicy").is_none() && state.settings.idle_policy!=crate::display::IdlePolicy::default(){
+        return Err("设备暂不支持定时屏保或关闭背光，请先更新设备固件".into());
+    }
+    if let Some(map)=old["settings"].as_object_mut(){
+        map.entry("idlePolicy").or_insert_with(||json!(crate::display::IdlePolicy::default()));
+    }
     let mut cards=state.cards.clone();
     let mut acknowledged=json!({});
     let local_cards:serde_json::Map<String,Value>=state.cards.iter().map(|c|(c.manifest.id.clone(),summary(c))).collect();
@@ -173,6 +182,13 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
         if other["builtin"]==true {
             if !want.is_object(){want=other.clone();}
             for key in ["manifest","sourceHash","builtin"]{want[key]=other[key].clone();}
+            // An older built-in card may not support the new desktop defaults yet.
+            if local["manifest"]["settings"] != other["manifest"]["settings"] {
+                if let Some(values) = want["settings"].as_object_mut() {
+                    let schema = other["manifest"]["settings"].as_array();
+                    values.retain(|key, _| schema.is_some_and(|defs| defs.iter().any(|s| s["key"].as_str() == Some(key.as_str()))));
+                }
+            }
         }else if other.is_null()&&local["builtin"]==true{
             want=Value::Null;
         }

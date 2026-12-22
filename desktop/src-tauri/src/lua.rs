@@ -303,7 +303,7 @@ pub fn validate_scene(scene: &CardScene) -> Result<()> {
         {
             return Err("节点 ID 或类型无效".into());
         }
-        if n.kind == "icon" && !["monitor", "copy", "wifi", "sun", "volume-2", "moon", "settings", "x", "chevron-left", "clock", "hourglass", "timer", "alarm-clock", "cpu", "memory-stick", "thermometer", "activity", "network", "file-text", "square-check", "timer-reset", "minus", "plus"].contains(&n.icon.as_deref().unwrap_or("")) {
+        if n.kind == "icon" && !["monitor", "copy", "wifi", "sun", "volume-2", "moon", "settings", "x", "chevron-left", "clock", "hourglass", "timer", "alarm-clock", "cpu", "memory-stick", "thermometer", "activity", "network", "file-text", "square-check", "timer-reset", "minus", "plus", "circle-play", "gpu", "fan", "arrow-down", "arrow-up", "map-pin", "chevron-right", "chevron-down", "refresh-cw", "wind", "droplet", "waves", "thermometer-sun", "cloud", "cloud-sun", "cloud-moon", "cloud-rain", "cloud-snow", "cloud-fog", "cloud-lightning", "cloud-rain-wind", "sunrise", "sunset", "gauge", "eye", "search", "check", "delete", "locate-fixed", "umbrella", "navigation-2", "wx-coast"].contains(&n.icon.as_deref().unwrap_or("")) {
             return Err("未知内置 SVG 图标".into());
         }
         if n.range_min.is_some() || n.range_max.is_some() {
@@ -320,11 +320,14 @@ pub fn validate_scene(scene: &CardScene) -> Result<()> {
         if !n.x.is_finite() || !n.y.is_finite() || n.x.abs() > 8192. || n.y.abs() > 8192. {
             return Err("节点坐标无效".into());
         }
-        for v in [n.width, n.height, n.font_size, n.radius, n.stroke_width]
+        // A line stores a signed vector from (x,y), e.g. a west wind points left.
+        for (i,v) in [n.width, n.height, n.font_size, n.radius, n.stroke_width]
             .into_iter()
-            .flatten()
+            .enumerate()
+            .filter_map(|(i,v)| v.map(|n| (i,n)))
         {
-            if !v.is_finite() || !(0.0..=8192.).contains(&v) {
+            let min=if n.kind=="line" && i<2 {-8192.}else{0.};
+            if !v.is_finite() || !(min..=8192.).contains(&v) {
                 return Err("节点尺寸无效".into());
             }
         }
@@ -398,7 +401,7 @@ mod tests {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../");
         let temp = tempfile::tempdir().unwrap();
         let store = crate::store::Store::open(temp.path(), &root.join("cards")).unwrap();
-        assert_eq!(store.persisted.state.cards.len(), 5);
+        assert_eq!(store.persisted.state.cards.len(), crate::store::BUILTINS.len());
         for fixture in ["empty-snapshot.json", "demo-snapshot.json"] {
             let mut app = store.persisted.state.clone();
             app.data = serde_json::from_slice(
@@ -411,6 +414,45 @@ mod tests {
                 let scene = render(card.source.as_ref().unwrap(), context, None)
                     .unwrap_or_else(|e| panic!("{} {}: {e}", fixture, card.manifest.id));
                 assert!(scene.0.nodes.len() <= 256);
+            }
+        }
+    }
+    #[test]
+    fn computer_layout_handles_legacy_missing_and_irregular_gpu_samples() {
+        let source = include_str!("../../../cards/pc-monitor/card.lua");
+        for (w, h, surface) in [(942,490,"preview"), (1912,490,"preview"), (2048,1536,"detail"), (1536,2048,"detail")] {
+            let mut ctx=serde_json::json!({"width":w,"height":h,"surface":surface,"theme":"light","state":{"section":"gpu"},"actionFocus":5,"focused":true});
+            let offline=render(source,ctx.clone(),None).unwrap().0;
+            assert!(offline.nodes.iter().any(|n|n.id=="offline"));
+            ctx["computer"]=serde_json::json!({"cpuPercent":0,"cpuHistory":[15,0],"memoryUsedMiB":0,"memoryTotalMiB":32000,"rxBps":0,"txBps":null,"txHistory":[],"memoryHistory":[1,0],"rxHistory":[29,0]});
+            let basic=render(source,ctx.clone(),None).unwrap().0;
+            assert!(!basic.nodes.iter().any(|n|n.id=="value-gpu"));
+            assert!(basic.nodes.iter().any(|n|n.id=="value-cpu" && n.text.as_deref()==Some("0%")));
+            assert!(basic.nodes.iter().any(|n|n.id=="value-tx" && n.text.as_deref()==Some("—")));
+            ctx["theme"]=serde_json::json!("dark");
+            ctx["computer"]["gpuPercent"]=serde_json::json!(100);
+            ctx["computer"]["gpuHistory"]=serde_json::json!([0,50,100]);
+            ctx["computer"]["sampleAgeMs"]=serde_json::json!([4100,4000,3000,0]);
+            ctx["computer"]["sensors"]=serde_json::json!({
+                "cpuTempC":51,"cpuMHz":2400,"cpuFanRPM":0,"gpuFanRPM":2100,
+                "gpuName":"RTX 4060 Laptop","gpuPowerMW":17100,"gpuMHz":885,"gpuMaxMHz":3105,
+                "gpuMemoryMHz":8001,"diskUsedMiB":600,"diskTotalMiB":1000
+            });
+            let scene=render(source,ctx.clone(),None).unwrap().0;
+            assert!(scene.nodes.iter().all(|n|n.x>=0. && n.y>=0. && n.x+n.width.unwrap_or(0.)<=w as f64 && n.y+n.height.unwrap_or(0.)<=h as f64));
+            let plot=scene.nodes.iter().find(|n|n.id=="plot-gpu").unwrap();
+            assert_eq!(plot.x_values.as_deref(),Some([0.,0.25,1.].as_slice()));
+            if surface=="preview" {assert!(scene.nodes.len()<=48);}
+            else {
+                assert_eq!(scene.actions.len(),1);
+                assert_eq!(scene.actions[0].id,"back");
+                for (id, val) in [("cpu-temp","51°C"),("cpu-fan","0 RPM"),("gpu-fan","2100 RPM"),("gpu-row-2","17.1 W")] {
+                    assert!(scene.nodes.iter().any(|n|n.id==id && n.text.as_deref()==Some(val)),"{id}");
+                }
+                assert!(scene.nodes.iter().any(|n|n.id=="disk-bar" && n.value==Some(0.6)));
+                ctx["settings"]=serde_json::json!({"lowerPanel":"系统概况","showDisk":false,"showModels":false});
+                let alt=render(source,ctx,None).unwrap().0;
+                assert!(!alt.nodes.iter().any(|n|n.id=="cpu-fan" || n.id=="disk-bar" || n.text.as_deref()==Some("RTX 4060 Laptop")));
             }
         }
     }

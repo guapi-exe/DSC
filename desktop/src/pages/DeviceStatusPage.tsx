@@ -7,6 +7,7 @@ import { useWindowVisible } from '../visibility';
 import PageActions from '../PageActions';
 import { errorText } from '../ui';
 import './device-clock.css';
+import DeviceDiagnostics from './DeviceDiagnostics';
 
 type Sample = { ageSeconds: number; value: number };
 type Status = { system: SystemInfo; deviceId: string; version: string; mode: string; timeZone: string };
@@ -68,6 +69,7 @@ export default function DeviceStatusPage(){
     ['显示分辨率', data?.displayWidth && data.displayHeight ? data.displayWidth+' × '+data.displayHeight:null],['刷新率',value(data?.refreshHz,' Hz')],['屏幕亮度',value(data?.brightnessPercent,'%')],['运行时间',data?.uptimeSeconds!=null?Math.floor(data.uptimeSeconds/3600)+' 小时 '+Math.floor(data.uptimeSeconds/60)%60+' 分钟':null],
   ]}];
   return <div className="device-clock-page status-workspace"><PageActions><button className="button" onClick={connect}><Plug size={15}/>{online?'管理连接':'连接设备'}</button></PageActions>
+    <DeviceDiagnostics key={JSON.stringify([app.device.id, app.device.address, online])} online={online}/>
     <section className="dc-panel"><header><h2><Activity size={18}/>运行趋势</h2><small>{error?(record?'采样中断 · 上次更新 '+record.at.toLocaleTimeString():'采样中断'):!online?'设备离线':record?'更新于 '+record.at.toLocaleTimeString():'正在读取设备'}</small></header>
     {error&&<p role="alert">{error}</p>}<div className="dc-metric-layout"><div className="dc-metric-list" aria-label="趋势指标">{metrics.map(({label,reading,Icon},i)=><button key={label} aria-pressed={metric===i} onClick={()=>setMetric(i)}><Icon size={17}/><span>{label}</span><b>{reading}</b></button>)}</div>
       {current.samples.length?<Trend {...current}/>:<div className="desk-trend-empty" role="status"><current.Icon size={20}/><strong>{current.label}　{current.reading}</strong><span>{online?'等待最近的可用采样':'连接设备后显示最近 60 秒的趋势。'}</span></div>}</div></section>

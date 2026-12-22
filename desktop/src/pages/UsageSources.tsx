@@ -1,3 +1,4 @@
+import { TimeZonePicker } from '../TimeZonePicker';
 import { ChevronDown, ChevronRight, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import FilterPicker from '../dashboard/FilterPicker';
@@ -62,7 +63,7 @@ export default function UsageSources() {
           {status?.warning&&(open||source.enabled&&status.status==='error')&&<p className="controls-note">{status.warning}</p>}
         </li>;
       })}</ul>
-      <details className="source-statistics-options"><summary>统计偏好<ChevronDown size={14}/></summary><div className="board-filters"><label>统计时区<select disabled={busy} value={draft.timeZone} onChange={e=>setDraft({...draft,timeZone:e.target.value})}>{[...new Set([draft.timeZone,'UTC','Asia/Shanghai','Asia/Tokyo','America/Los_Angeles','Europe/London'])].map(z=><option key={z}>{z}</option>)}</select></label><label>回溯天数<input disabled={busy} type="number" required min="7" max="365" value={draft.lookbackDays} onChange={e=>setDraft({...draft,lookbackDays:Number(e.target.value)})}/></label></div></details>
+      <details className="source-statistics-options"><summary>统计偏好<ChevronDown size={14}/></summary><div className="board-filters"><div className="zone-stat">统计时区<TimeZonePicker label="统计时区" disabled={busy} value={draft.timeZone} onChange={timeZone=>setDraft({...draft,timeZone})}/></div><label>回溯天数<input disabled={busy} type="number" required min="7" max="365" value={draft.lookbackDays} onChange={e=>setDraft({...draft,lookbackDays:Number(e.target.value)})}/></label></div></details>
       <p className="source-privacy-note">只汇总计量记录。账户额度在 AI 用量页单独管理。</p>
     </form></div>;
 }

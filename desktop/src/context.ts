@@ -21,6 +21,7 @@ export interface DeskContextValue {
   deviceSettings: DeviceSettings;
   editDeviceSettings: (patch: DeviceSettingsPatch) => void;
   pendingDeviceSync: boolean;
+  syncDevice: () => Promise<void>;
   notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   navigate: (page: Page) => void;
   configureCard: (card: InstalledCard) => void;

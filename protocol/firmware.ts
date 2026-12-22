@@ -93,6 +93,8 @@ export interface DeviceFirmwareCapabilities {
   rollbackSupported: boolean;
   persistent: boolean;
   protectedCore?: boolean | null;
+  provisioned?: boolean | null;
+  coreStorage?: string | null;
   storageKind: string | null; // volatile for a tmpfs/ramfs application root.
   requiredBytes: number | null; // Populated when packageId was supplied.
 }

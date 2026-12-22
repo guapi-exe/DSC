@@ -31,6 +31,31 @@ impl Default for IdleClockSettings {
         }
     }
 }
+/// Local wall-clock interval [start, end); start > end wraps midnight.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct IdlePolicy {
+    pub scheduled: bool,
+    pub start_minute: u16,
+    pub end_minute: u16,
+    pub action: String,
+}
+impl Default for IdlePolicy {
+    fn default() -> Self {
+        Self { scheduled: false, start_minute: 23 * 60, end_minute: 7 * 60, action: "clock".into() }
+    }
+}
+impl IdlePolicy {
+    pub fn validate(&self) -> Result<()> {
+        if self.start_minute >= 1440 || self.end_minute >= 1440 || self.start_minute == self.end_minute {
+            return Err("屏保开始和唤醒时间须为一天内的两个不同时刻".into());
+        }
+        if !matches!(self.action.as_str(), "clock" | "off") {
+            return Err("未知屏保方式".into());
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayRuntimeState {
@@ -39,6 +64,10 @@ pub struct DisplayRuntimeState {
     pub effective_brightness: f64,
     pub target_brightness: f64,
     pub idle_seconds: f64,
+    #[serde(default)]
+    pub idle_phase: Option<String>,
+    #[serde(default)]
+    pub can_standby: bool,
     pub warning: Option<String>,
 }
 pub fn validate(idle: &IdleClockSettings) -> Result<()> {
@@ -72,7 +101,7 @@ pub fn preview(
         .time_zone
         .parse::<chrono_tz::Tz>()
         .map_err(|_| "未知时区".to_string())?;
-    let local = t.with_timezone(&tz);
+    let local = crate::zones::local(t, tz);
     let c = &settings.idle_clock;
     let format = match (c.hour_format.as_str(), c.show_seconds) {
         ("12h", true) => "%I:%M:%S",
@@ -124,10 +153,25 @@ mod tests {
     fn old_settings_migrate() {
         let mut json = serde_json::to_value(DeviceSettings::default()).unwrap();
         json.as_object_mut().unwrap().remove("idleClock");
+        json.as_object_mut().unwrap().remove("idlePolicy");
         let s: DeviceSettings = serde_json::from_value(json).unwrap();
         assert!(!s.idle_clock.enabled);
         assert_eq!(s.idle_clock.idle_seconds, 300);
         assert_eq!(s.idle_clock.fade_seconds, 2);
+        assert_eq!(s.idle_policy, IdlePolicy::default());
+    }
+    #[test]
+    fn nightly_policy_round_trip() {
+        let mut p: IdlePolicy = serde_json::from_value(json!({"scheduled":true,"action":"off"})).unwrap();
+        assert_eq!(json!(p),json!({"scheduled":true,"startMinute":1380,"endMinute":420,"action":"off"}));
+        assert!(p.validate().is_ok());
+        p.end_minute = 1380;
+        assert!(p.validate().is_err());
+        p.end_minute = 1440;
+        assert!(p.validate().is_err());
+        p.end_minute = 0;
+        p.action = "suspend".into();
+        assert!(p.validate().is_err());
     }
     #[test]
     fn preview_uses_zone_and_never_changes_state() {

@@ -2,6 +2,7 @@ mod app_settings;
 mod ai_integration;
 mod ai_commands;
 mod connection;
+mod computer;
 mod clock_commands;
 mod clock_sounds;
 mod notes_commands;
@@ -31,6 +32,8 @@ mod theme;
 mod tray;
 mod usage;
 mod usage_native;
+mod zones;
+mod weather;
 
 use model::*;
 use serde_json::{json, Value};
@@ -390,6 +393,11 @@ fn preview(
         .or(card.source.as_deref())
         .ok_or("卡片源码缺失")?;
     let mut context = card_context(&state, card, card_state, width, height);
+    if card.builtin && id=="weather" && source.is_none(){weather::context(&state,&mut context);}
+    if card.builtin && id=="pc-monitor" && source.is_none() && !state.demo_mode {
+        context["computer"]=computer::snapshot(3);
+        context["computerLocal"]=json!(true);
+    }
     if let Some(theme) = preview_theme {
         if !matches!(theme.as_str(), "light" | "dark") {
             return Err("预览主题须为 light 或 dark".into());
@@ -418,6 +426,10 @@ fn preview(
             .any(|p| p == "storage.state")
     {
         if let Some(value) = new_state {
+            if card.builtin && id=="weather" && source.is_none(){
+                weather::remember(&state.device.id,value);
+                return Ok(scene);
+            }
             backend.change(|p| {
                 if p.state.device.id!=state.device.id{return Err("设备已切换".into())}
                 let mut value=value;
@@ -433,6 +445,19 @@ fn preview(
     Ok(scene)
 }
 #[tauri::command]
+async fn get_home_frame(backend: State<'_, Backend>) -> Result<Value> {
+    let target=current_streaming_target(&backend)?.ok_or("请先连接屏幕")?;
+    let base=network::device_url(&target.address)?;
+    let frame=tokio::time::timeout(std::time::Duration::from_secs(2),network::request(&base,&target.token,reqwest::Method::GET,"/v1/home-frame",None))
+        .await.map_err(|_|"屏幕没有响应")?.map_err(|e|match e.as_str(){
+            "服务返回 HTTP 409"=>"请在屏幕上返回卡片桌面".to_string(),
+            "服务返回 HTTP 404"=>"请更新屏幕固件后使用实时预览".to_string(),
+            _=>e,
+        })?;
+    if !frame["nodes"].is_array() || !frame["deckStart"].is_number() || !frame["width"].is_number() || !frame["height"].is_number(){return Err("屏幕未返回主页画面".into());}
+    Ok(frame)
+}
+#[tauri::command]
 async fn render_card_preview(
     backend: State<'_, Backend>,
     id: String,
@@ -446,6 +471,7 @@ async fn render_card_preview(
     let notes=if !state.demo_mode&&state.device.connected&&find_card(&state,&id)?.manifest.permissions.iter().any(|p|p=="notes.local"){
         Some(notes_commands::snapshot(&backend).await?)
     }else{None};
+    if source.is_none(){weather::refresh_preview(&state,&id).await;}
     preview(&backend, &id, width, height, source, None, surface, notes, theme)
 }
 #[tauri::command]
@@ -458,6 +484,7 @@ async fn dispatch_card_event(
     let notes=if !state.demo_mode&&state.device.connected&&find_card(&state,&id)?.manifest.permissions.iter().any(|p|p=="notes.local"){
         Some(notes_commands::snapshot(&backend).await?)
     }else{None};
+    weather::refresh_preview(&state,&id).await;
     preview(
         &backend,
         &id,
@@ -766,7 +793,7 @@ async fn set_device_display(
     backend: State<'_, Backend>,
     action: String,
 ) -> Result<display::DisplayRuntimeState> {
-    if !["sleep", "wake", "off"].contains(&action.as_str()) {
+    if !["sleep", "wake", "off", "standby"].contains(&action.as_str()) {
         return Err("未知显示操作".into());
     }
     let _gate = backend.device_gate.lock().await;
@@ -891,6 +918,18 @@ async fn save_usage_config(
         Ok(())
     })?;
     Ok(result)
+}
+#[tauri::command]
+async fn visible_usage_rate(backend: State<'_, Backend>, settings: State<'_, app_settings::SettingsManager>) -> Result<Option<UsageRate>> {
+    let prefs = settings.preferences();
+    if !prefs.collection_enabled || backend.lock()?.persisted.state.demo_mode { return Ok(None); }
+    // The page can open during the scheduled scan. Reuse its result instead
+    // of losing the next refresh period to a busy gate.
+    let Ok(_gate) = tokio::time::timeout(std::time::Duration::from_secs(3), backend.refresh_gate.lock()).await else { return Ok(None); };
+    if !settings.preferences().collection_enabled || backend.lock()?.persisted.state.demo_mode { return Ok(None); }
+    let dir = settings.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || usage_native::visible_rate(&dir))
+        .await.map_err(|_| "本机速率采集任务失败".to_string())?
 }
 #[tauri::command]
 async fn refresh_native_usage(
@@ -1325,24 +1364,60 @@ pub fn run() {
             let preferences = app.state::<app_settings::SettingsManager>().preferences();
             let stream_handle=app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                // Keep one authenticated poll loop for both tasks; no queued catch-up sends.
+                let mut delay=std::time::Duration::from_secs(2);
+                let mut next_rate=std::time::Instant::now();
                 loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    tokio::time::sleep(delay).await;
+                    let started=std::time::Instant::now();
+                    delay=std::time::Duration::from_secs(2);
                     if stream_handle.state::<ShutdownState>().requested.load(std::sync::atomic::Ordering::SeqCst){break;}
                     let backend=stream_handle.state::<Backend>();
                     let Ok(_guard)=backend.device_gate.try_lock() else{continue};
                     let Ok(target)=current_streaming_target(&backend) else{continue};
-                    let mut mode=None;let mut secondary=Value::Null;
+                    let mut mode=None;let mut secondary=Value::Null;let mut usb_connected=None;
                     if let Some(target)=target.as_ref(){
                         if let Ok(base)=network::device_url(&target.address){
                             if let Ok(status)=network::request(&base,&target.token,reqwest::Method::GET,"/v1/system",None).await{
                                 if status["deviceId"]==target.device_id{
                                     mode=status["mode"].as_str().map(str::to_string);secondary=status["secondaryDisplay"].clone();
+                                    usb_connected=status["system"]["usbConnected"].as_bool();
+                                    // Send only aggregate second buckets while the physical rate tile is visible.
+                                    // Never hold the display control gate during log collection.
+                                    if status["usageRateVisible"]==true && std::time::Instant::now()>=next_rate {
+                                        next_rate=std::time::Instant::now()+std::time::Duration::from_secs(15);
+                                        let handle=stream_handle.clone();
+                                        let id=target.device_id.clone();
+                                        tauri::async_runtime::spawn(async move {
+                                            let backend=handle.state::<Backend>();
+                                            let Ok(Some(rate))=visible_usage_rate(handle.state::<Backend>(),handle.state::<app_settings::SettingsManager>()).await else {return};
+                                            let Ok(_guard)=backend.device_gate.try_lock() else {return};
+                                            let Ok(state)=backend.snapshot() else {return};
+                                            if state.device.connected && !state.demo_mode && state.device.id==id {
+                                                let _=tokio::time::timeout(std::time::Duration::from_millis(1000),
+                                                    device_sync::call(&state,reqwest::Method::PUT,"/v1/usage-rate",Some(json!(rate)))).await;
+                                            }
+                                        });
+                                    }
+                                    if status["computerMonitor"]==true && mode.as_deref()==Some("cards") && status["computerIdle"]!=true {
+                                        let protocol=if status["computerSensors"]==true {3} else if status["computerMetricsVersion"].as_u64().unwrap_or(1)>=2 {2} else {1};
+                                        if protocol>=2 && status["computerVisible"]==true {
+                                            delay=std::time::Duration::from_secs(1);
+                                        }
+                                        let _=tokio::time::timeout(std::time::Duration::from_millis(650),network::request(&base,&target.token,reqwest::Method::PUT,"/v1/computer",Some(computer::snapshot(protocol)))).await;
+                                    }
                                 }
                             }
                         }
                     }
                     let state=stream_handle.state::<StreamingState>();
-                    let _=streaming_task(&state,move|m|{m.set_target(target);m.follow_device(mode.as_deref(),&secondary)?;Ok(Value::Null)}).await;
+                    let _=streaming_task(&state,move|m|{
+                        m.set_target(target);
+                        m.follow_device(mode.as_deref(),&secondary)?;
+                        m.prepare_usb_link(mode.as_deref(),usb_connected)?;
+                        Ok(Value::Null)
+                    }).await;
+                    delay=delay.saturating_sub(started.elapsed()).max(std::time::Duration::from_millis(250));
                 }
             });
             let args: Vec<_> = std::env::args().collect();
@@ -1536,6 +1611,7 @@ pub fn run() {
             get_usage_workspace,
             save_usage_config,
             refresh_native_usage,
+            visible_usage_rate,
             get_quota_workspace,
             save_quota_config,
             set_quota_credential,
@@ -1563,6 +1639,7 @@ pub fn run() {
             get_printer_files,
             get_device_display,
             device_orientation,
+            weather::device_weather,
             clock_commands::device_clock_state,
             notes_commands::device_notes_state,
             notes_commands::device_notes_action,
@@ -1574,6 +1651,7 @@ pub fn run() {
             clock_sounds::device_clock_sound_preview,
             clock_sounds::device_clock_sound_preview_stop,
             clock_commands::device_system_state,
+            clock_commands::device_diagnostics,
             set_device_display,
             render_idle_preview,
             get_app_state,
@@ -1587,6 +1665,7 @@ pub fn run() {
             get_card_source,
             save_custom_card,
             remove_custom_card,
+            get_home_frame,
             render_card_preview,
             dispatch_card_event,
             import_card_package,

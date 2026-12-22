@@ -1,3 +1,4 @@
+import { zoneFormat, zoneLabel } from '../zones';
 import { useEffect, useState } from 'react';
 import type { BoardAudioStatus, DashboardMetric, DashboardWidget, UsageAnalysis, UsageTotals } from '../../../protocol/workspace';
 import type { AppState } from '../types';
@@ -15,7 +16,7 @@ export function AudioMeter({ audio }: { audio:BoardAudioStatus|null }) {
 function Clock({ seconds, zone }: { seconds:boolean; zone:string }) {
   const visible=useWindowVisible(), [now,setNow]=useState(()=>new Date());
   useEffect(()=>{if(!visible)return;setNow(new Date());const timer=setInterval(()=>setNow(new Date()),seconds?1000:15000);return()=>clearInterval(timer);},[visible,seconds]);
-  return <><time className="widget-number">{now.toLocaleTimeString('zh-CN',{timeZone:zone,hour:'2-digit',minute:'2-digit',...(seconds&&{second:'2-digit'}),hour12:false})}</time><p className="widget-note">{now.toLocaleDateString('zh-CN',{timeZone:zone})} · {zone}</p></>;
+  return <><time className="widget-number">{zoneFormat(zone,now,{hour:'2-digit',minute:'2-digit',...(seconds&&{second:'2-digit'}),hour12:false})}</time><p className="widget-note">{zoneFormat(zone,now,{})} · {zoneLabel(zone,+now)}</p></>;
 }
 function numeric(values:UsageTotals|undefined,metric:DashboardMetric) {
   if(!values || !metricsBySource.usage.includes(metric))return null;

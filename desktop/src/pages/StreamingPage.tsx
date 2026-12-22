@@ -1,15 +1,20 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Cable,ChevronDown,Monitor,Play,Plug,RefreshCw,SlidersHorizontal,Square,Waypoints,Wifi} from 'lucide-react';
 import type {StreamingConfig,StreamingWorkspace} from '../../../protocol/streaming';
-import {command,desktopRuntime} from '../bridge';
+import {canSendDesktop,command,desktopRuntime} from '../bridge';
 import {useDesk,useDirtyGuard} from '../context';
 import {errorText,Toggle} from '../ui';
 import PageActions from '../PageActions';
 import '../stream-control.css';
 const lanes=[{id:'auto',label:'自动',Icon:Waypoints},{id:'usb',label:'有线',Icon:Cable},{id:'wifi',label:'无线',Icon:Wifi}] as const;
+const modes=[{id:'auto',label:'自动'},{id:'ultra',label:'极致画质'}] as const;
 const profiles=[{id:'original',label:'原画',size:'2048 × 1536'},{id:'quality',label:'清晰',size:'1920 × 1080'},{id:'balanced',label:'均衡',size:'1280 × 960'},{id:'fast',label:'流畅',size:'1024 × 768'}] as const;
 function explain(e:unknown){const text=errorText(e);return /python|\.py\b|ADB|依赖|发送脚本/i.test(text)?'副屏组件不可用，请检查软件安装。':text;}
 export default function StreamingPage(){
+ if(!canSendDesktop)return <p>扩展桌面发送目前仅支持 Windows。</p>;
+ return <SenderSettings/>;
+}
+function SenderSettings(){
  const {app,connect,holdNavigation}=useDesk();const native=desktopRuntime&&!app.demoMode;
  const [ws,setWs]=useState<StreamingWorkspace|null>(null),[draft,setDraft]=useState<StreamingConfig|null>(null);
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -45,11 +50,14 @@ export default function StreamingPage(){
  const profile=profiles.find(p=>p.id===draft?.profile);
  const current=active&&!dirty&&ws?.connection.state==='receiving'?ws.connection:null;
  const actual=current?.videoWidth&&current.videoHeight?current.videoWidth+' × '+current.videoHeight:null;
- const qualityHint=draft?.codec==='lossless'||current?.encoder==='原生无损'?'原生无损传输，动态画质不生效。':
-  actual&&profile&&actual!==profile.size?'当前使用 '+actual+'，静止后恢复原生分辨率。':
-  profile?.id==='original'?(draft?.transport==='wifi'||(draft?.transport==='auto'&&current?.transport==='wifi')
-   ?'横屏 2048 × 1536，码率随网络变化。':'横屏 2048 × 1536，帧率随负载变化。'):
+ const modeHint=draft?.codec==='ultra' ? current?.ultraActive===false?'当前连接不支持极致画质，已使用兼容模式。':
+   current?.rgb888Ready===false?'当前使用高码率视频，设备未启用全彩回填。':'2048 × 1536 高码率视频，停下后用全彩像素还原小字。':
+  '根据画面变化切换视频和静态传输。';
+ const qualityHint=actual&&profile&&actual!==profile.size?'当前使用 '+actual+'，静止后恢复原生分辨率。':
+  profile?.id==='original'?'横屏 2048 × 1536，码率随连接质量调整。':
   profile?profile.size+'，静止后恢复原生分辨率。':'静止后恢复原生分辨率。';
+ const videoRate=active?ws?.connection.videoMbps:null;
+ const targetRate=active?ws?.connection.targetMbps:null;
 
  return <div className="stream-workspace">
   <PageActions><button className={'button'+(dirty?' primary has-changes':'')} disabled={!dirty||busy||!app.device.connected} onClick={()=>void act('apply_streaming_config')}><RefreshCw size={14}/>应用修改</button></PageActions>
@@ -71,6 +79,8 @@ export default function StreamingPage(){
    {active && <dl className="stream-metrics">
     <div><dt>传输方式</dt><dd>{transport??'—'}</dd></div>
     <div><dt>内容帧率</dt><dd>{fps!=null?<>{fps.toFixed(0)} <small>FPS</small></>:'—'}</dd></div>
+    <div><dt>视频码率</dt><dd>{videoRate!=null?<>{videoRate.toFixed(1)} <small>Mbps</small></>:encoder==='RGB888'?'全彩回填':encoder==='RGB565'?'像素传输':'—'}</dd></div>
+    <div><dt>当前编码</dt><dd>{encoder||'—'}</dd></div>
    </dl>}
   </section>
   <section className="stream-settings" aria-label="副屏设置">
@@ -79,13 +89,16 @@ export default function StreamingPage(){
     <div className="stream-field"><div><h3>传输方式</h3><p>自动模式优先使用 USB 数据线。</p></div><div className="stream-segment" role="group" aria-label="副屏连接方式">{lanes.map(({id,label,Icon})=><button key={id} aria-pressed={draft?.transport===id} disabled={!draft||busy} onClick={()=>choose({transport:id})}><Icon size={14}/>{label}</button>)}</div></div>
    </div></div>
    <div className="stream-group"><h2>显示设置</h2><div className="stream-group-fields">
-    <div className="stream-field"><div><h3>动态画质</h3><p>{qualityHint}</p></div><div className="stream-segment" role="group" aria-label="副屏画质">{profiles.map(({id,label})=><button key={id} aria-pressed={draft?.profile===id} disabled={!draft||busy||draft.codec==='lossless'} onClick={()=>choose({profile:id})}>{label}</button>)}</div></div>
+    <div className="stream-field"><div><h3>画质模式</h3><p>{modeHint}</p></div>
+     <div className="stream-segment" role="group" aria-label="副屏画质模式">{modes.map(({id,label})=><button key={id} aria-pressed={draft?.codec===id} disabled={!draft||busy}
+      onClick={()=>choose(id==='ultra'?{codec:id,profile:'original'}:{codec:id})}>{label}</button>)}</div>
+    </div>
+    {draft?.codec==='auto'&&<div className="stream-field"><div><h3>动态画质</h3><p>{qualityHint}</p></div><div className="stream-segment" role="group" aria-label="副屏画质">{profiles.map(({id,label})=><button key={id} aria-pressed={draft?.profile===id} disabled={!draft||busy} onClick={()=>choose({profile:id})}>{label}</button>)}</div></div>}
     <div className="stream-field"><div><h3>帧率上限</h3></div><div className="stream-segment" role="group" aria-label="副屏帧率">{[30,45,60].map(value=><button key={value} aria-pressed={draft?.fps===value} disabled={!draft||busy} onClick={()=>choose({fps:value})}>{value} FPS</button>)}</div></div>
    </div></div>
   </section>
-  <details className="stream-advanced"><summary><SlidersHorizontal size={15}/><span>高级选项</span><ChevronDown size={15}/></summary>
-   <div className="stream-field"><div><h3>编码模式</h3><p>自动模式使用可用的硬件编码，无损模式保留像素细节。</p></div><div className="stream-segment" role="group" aria-label="副屏编码">{(['auto','lossless'] as const).map(codec=><button key={codec} aria-pressed={draft?.codec===codec} disabled={!draft||busy} onClick={()=>choose({codec})}>{codec==='auto'?'自动':'无损'}</button>)}</div></div>
-   <dl className="stream-diagnostics"><div><dt>帧确认 P95</dt><dd>{ack!=null?<>{ack.toFixed(0)} <small>ms</small></>:"—"}</dd></div><div><dt>编码器</dt><dd title={encoder??undefined}>{encoder||"—"}</dd></div><div><dt>采集方式</dt><dd>{ws?.connection.captureBackend??'—'}</dd></div><div><dt>已确认帧数</dt><dd>{ws?.connection.framesAcknowledged?.toLocaleString()??'—'}</dd></div></dl>
+  <details className="stream-advanced"><summary><SlidersHorizontal size={15}/><span>连接详情</span><ChevronDown size={15}/></summary>
+   <dl className="stream-diagnostics"><div><dt>帧确认 P95</dt><dd>{ack!=null?<>{ack.toFixed(0)} <small>ms</small></>:"—"}</dd></div><div><dt>目标码率</dt><dd>{targetRate!=null?targetRate+' Mbps':'—'}</dd></div><div><dt>采集方式</dt><dd>{ws?.connection.captureBackend??'—'}</dd></div><div><dt>已确认帧数</dt><dd>{ws?.connection.framesAcknowledged?.toLocaleString()??'—'}</dd></div></dl>
   </details>
  </div>;
 }

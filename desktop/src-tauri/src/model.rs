@@ -181,7 +181,19 @@ pub struct UsageWindow {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UsageRate { pub tokens_per_minute: u64, pub requests_per_minute: u64, pub window_seconds: u32, pub updated_at: String, pub updated_at_epoch:i64 }
+pub struct UsageRate {
+    pub tokens_per_minute: u64,
+    pub requests_per_minute: u64,
+    pub window_seconds: u32,
+    pub updated_at: String,
+    pub updated_at_epoch: i64,
+    // Older snapshots only know the total including prompt and cache tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens_per_minute: Option<u64>,
+    // UTC second, total tokens, generated tokens, requests. Never send log contents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<(i64,u64,u64,u64)>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSeries { pub key: String, pub label: String, pub values: Vec<Option<u64>> }
@@ -380,6 +392,8 @@ pub struct DeviceSettings {
     #[serde(default)]
     pub idle_clock: crate::display::IdleClockSettings,
     #[serde(default)]
+    pub idle_policy: crate::display::IdlePolicy,
+    #[serde(default)]
     pub secondary_display: SecondaryDisplaySettings,
     pub mode: String,
     pub brightness: u32,
@@ -390,6 +404,10 @@ pub struct DeviceSettings {
     pub layout: String,
     pub active_card_id: String,
     pub card_order: Vec<String>,
+    #[serde(default)]
+    pub card_spans: std::collections::BTreeMap<String,u8>,
+    #[serde(default)]
+    pub quiet_notifications: bool,
     pub carousel_enabled: bool,
     pub carousel_seconds: u32,
     pub fps_limit: u32,
@@ -401,6 +419,7 @@ impl Default for DeviceSettings {
     fn default() -> Self {
         Self {
             idle_clock: crate::display::IdleClockSettings::default(),
+            idle_policy: crate::display::IdlePolicy::default(),
             secondary_display: SecondaryDisplaySettings::default(),
             mode: "cards".into(),
             brightness: 75,
@@ -410,6 +429,8 @@ impl Default for DeviceSettings {
             layout: "single".into(),
             active_card_id: "clock".into(),
             card_order: vec![],
+            card_spans: Default::default(),
+            quiet_notifications: false,
             carousel_enabled: false,
             carousel_seconds: 20,
             fps_limit: 20,
@@ -544,8 +565,12 @@ pub fn card_context(
             data[key] = actual[key].clone();
         }
     }
-    json!({ "now": if permissions.iter().any(|p|p=="clock") { Utc::now().with_timezone(&state.settings.time_zone.parse::<chrono_tz::Tz>().unwrap_or(chrono_tz::UTC)).to_rfc3339() } else { String::new() },
-        "epochSeconds": if permissions.iter().any(|p|p=="clock") { Utc::now().timestamp() } else { 0 },
+    let now = Utc::now();
+    let tz = state.settings.time_zone.parse().unwrap_or(chrono_tz::UTC);
+    json!({ "now": if permissions.iter().any(|p|p=="clock") { crate::zones::local(now, tz).to_rfc3339() } else { String::new() },
+        "epochSeconds": if permissions.iter().any(|p|p=="clock") { now.timestamp() } else { 0 },
+        "timeZoneCity": crate::zones::city(&state.settings.time_zone),
+        "usageTimeOffsets": if permissions.iter().any(|p|p=="ai.usage") { crate::zones::window(&state.data.usage.time_zone, now.timestamp()) } else { None },
         "timeZone": state.settings.time_zone, "theme": state.settings.theme, "locale": "zh-CN", "width": width, "height": height, "settings": card.settings,
         "state": if permissions.iter().any(|p|p=="storage.state") { card_state } else { Object::new() },
         "data": data, "focused": state.settings.active_card_id == card.manifest.id,

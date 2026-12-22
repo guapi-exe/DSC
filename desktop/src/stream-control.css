@@ -71,7 +71,7 @@
 .stream-advanced summary > svg:last-child { margin-left: auto; }
 .stream-advanced[open] summary > svg:last-child { transform: rotate(180deg); }
 .stream-advanced .stream-field { padding-inline: 3px; }
-.stream-diagnostics { display: flex; gap: 24px; padding: 6px 3px 16px; }
+.stream-diagnostics { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 6px 3px 16px; }
 .stream-diagnostics > div { display: flex; gap: 8px; font-size: 12px; }
 @media(max-width: 1100px) {
   .stream-group { grid-template-columns: 92px minmax(0,1fr); gap: 8px; }

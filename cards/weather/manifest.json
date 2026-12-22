@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "weather",
+  "name": "天气",
+  "version": "1.0.0",
+  "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "CloudSun",
+  "accent": "#EDAB52",
+  "entry": "card.lua",
+  "refreshMs": 60000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "storage.state"
+  ],
+  "settings": []
+}

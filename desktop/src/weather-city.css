@@ -1,0 +1,14 @@
+.modal.weather-city {width:min(500px,100%);color:var(--ink);background:var(--panel)}
+.weather-city .form-body {display:flex;flex-direction:column;gap:14px}
+.wx-current,.wx-methods,.wx-search,.wx-load,.wx-list button {display:flex;align-items:center;gap:10px}
+.wx-current,.wx-help,.wx-load,.wx-list button span {color:var(--muted);font-size:13px}
+.wx-current {justify-content:space-between}
+.wx-current strong,.wx-list button strong {color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+.wx-search .zone-search {display:flex;align-items:center;flex:1;min-width:0;margin:0}
+.wx-methods .button {flex:1;min-height:38px;justify-content:center}
+.wx-list {max-height:min(35vh,266px);overflow:auto;display:grid;gap:3px}
+.wx-list button {width:100%;padding:10px 12px;min-height:43px;text-align:left;border-radius:8px}
+.wx-list button:is(:hover,[aria-pressed=true]) {background:var(--soft)}
+.wx-list button span {margin-left:auto;text-align:right}
+.wx-help,.wx-error {line-height:1.65;margin:0;font-size:13px}
+.wx-error {color:var(--danger,var(--ink))}

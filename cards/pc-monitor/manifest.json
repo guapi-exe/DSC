@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "pc-monitor",
+  "name": "电脑性能",
+  "version": "1.3.0",
+  "description": "同屏查看电脑负载、温度、风扇、内存、磁盘和网速，按可用传感器自动排布。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "Monitor",
+  "accent": "#A4A4A7",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "system.info",
+    "storage.state"
+  ],
+  "settings": [
+    {
+      "key": "processorRows",
+      "label": "处理器与显卡参数",
+      "type": "select",
+      "options": [
+        "自动",
+        "负载统计"
+      ],
+      "default": "自动"
+    },
+    {
+      "key": "lowerPanel",
+      "label": "左下区域",
+      "type": "select",
+      "options": [
+        "自动",
+        "磁盘读写",
+        "系统概况"
+      ],
+      "default": "自动"
+    },
+    {
+      "key": "showDisk",
+      "label": "显示磁盘容量",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "showModels",
+      "label": "显示硬件型号",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

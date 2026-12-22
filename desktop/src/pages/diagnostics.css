@@ -1,0 +1,18 @@
+.dsc-diagnosis { min-width: 0; }
+.dsc-diagnosis .device-tool-header { flex-wrap:wrap; }
+.dsc-diagnosis h2,.dsc-diagnosis .diag-actions,.dsc-diagnosis .device-tool-row b { display:flex; align-items:center; gap:8px; }
+.dsc-diagnosis h2 { margin:0 0 5px; font-size:16px; }
+.dsc-diagnosis small,.dsc-diagnosis footer,.dsc-diagnosis .diag-summary { color:var(--muted); font-size:13px; line-height:1.6; }
+.dsc-diagnosis .diag-actions { flex-wrap:wrap; }
+.dsc-diagnosis .diag-summary { margin:16px 0 8px; }
+.dsc-diagnosis .device-tool-row { display:grid; grid-template-columns:minmax(96px,.4fr) 2fr max-content; font-size:14px; }
+.dsc-diagnosis .device-tool-row span { overflow-wrap:anywhere; color:var(--muted); }
+.dsc-diagnosis .device-tool-row b { font-weight:500; color:var(--muted); }
+.dsc-diagnosis [role=alert],.dsc-diagnosis b[data-state=failed] { color:var(--danger); }
+.dsc-diagnosis b[data-state=ok] { color:var(--online); }
+.dsc-diagnosis b[data-state=warning] { color:var(--warn); }
+.dsc-diagnosis footer { border-top:1px solid var(--border); padding-top:14px; }
+@media(max-width:880px) {
+  .dsc-diagnosis .device-tool-row { grid-template-columns:1fr max-content; gap:5px; }
+  .dsc-diagnosis .device-tool-row span { grid-area:2/1/3/3; }
+}

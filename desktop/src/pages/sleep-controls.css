@@ -1,0 +1,23 @@
+.screensaver-page .idle-controls .panel-body { padding-top:14px; }
+.idle-controls .idle-modes { width:100%; display:grid; grid-template-columns:repeat(3,1fr); }
+.idle-controls .segmented button { min-height:32px; white-space:nowrap; padding-inline:10px; }
+.idle-controls .idle-explain,.idle-controls .idle-local,.idle-controls .idle-invalid { margin:10px 0 0; color:var(--muted); font-size:12px; line-height:1.55; }
+.idle-controls .idle-invalid { color:var(--danger); }
+.idle-window { font-variant-numeric:tabular-nums; margin-top:16px; }
+.idle-time-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.idle-time-field { display:grid; gap:7px; font-size:13px; color:var(--ink); font-weight:550; }
+.idle-time-field input[type=time] { width:100%; min-width:0; height:38px; padding:0 9px; border-radius:7px; border:1px solid var(--control); background:var(--panel); color:var(--ink); font:inherit; font-size:16px; }
+.idle-time-field input[aria-invalid=true] { border-color:var(--danger); }
+.idle-ruler { margin:18px 0 12px; }
+.idle-ruler>div:first-child { height:6px; background:var(--border); border-radius:4px; overflow:hidden; position:relative; }
+.idle-ruler i { background:var(--ink); position:absolute; inset-block:0; border-radius:4px; }
+.idle-ruler>div:last-child { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:5px; }
+.idle-presets { display:flex; flex-wrap:wrap; gap:6px; }
+.idle-presets button { padding:6px 8px; color:var(--muted); border:1px solid var(--border); border-radius:7px; font-size:12px; background:var(--panel); }
+.idle-presets button:hover { background:var(--soft); }
+.idle-presets button[aria-pressed=true] { background:var(--soft); border-color:var(--ink); color:var(--ink); }
+.idle-controls .settings-form-row.idle-wait { margin-top:14px; border-top:1px solid var(--border); border-bottom:0; }
+.idle-controls .settings-form-row.idle-actions { margin-top:14px; border-top:1px solid var(--border); border-bottom:0; flex-wrap:wrap; }
+.idle-controls .idle-actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.idle-controls .quick-choice { display:flex; gap:6px; flex-wrap:wrap; }
+.idle-controls button:focus-visible,.idle-controls input:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }

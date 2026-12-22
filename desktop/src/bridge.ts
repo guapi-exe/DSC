@@ -2,6 +2,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 
 
 export const desktopRuntime = isTauri();
+// Native desktop capture currently ships with the Windows app only.
+export const canSendDesktop = !desktopRuntime || ['windows', 'win32'].includes(import.meta.env.DSC_HOST);
 
 export async function command<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!desktopRuntime) {

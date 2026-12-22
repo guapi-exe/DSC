@@ -646,7 +646,7 @@ pub async fn pair_device(
         public_request(
             &base,
             "/v1/pair/complete",
-            Some(json!({"challengeId":challenge_id,"code":code,"name":"DSC Windows"})),
+            Some(json!({"challengeId":challenge_id,"code":code,"name":match std::env::consts::OS { "windows"=>"DSC Windows", "macos"=>"DSC macOS", "linux"=>"DSC Linux", _=>"DSC" }})),
         )
         .await?,
     )

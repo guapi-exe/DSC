@@ -20,3 +20,4 @@ target/
 user-data/
 **/state/
 artifacts/
+/output/playwright/

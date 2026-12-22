@@ -235,6 +235,10 @@ pub(super) fn parse(line: Line, kind: &SourceKind, state: &mut ParseState) -> Op
                 return None;
             }
             state.signature = signature.clone();
+            // A first cumulative counter (or a reset) spans an unknown interval.
+            // Retain its historical contribution but never bill it as a live request.
+            let baseline = last.is_none() && !matches!((&total,&state.cumulative),
+                (Some(next),Some(prev)) if next.total() >= prev.total());
             let t = if let Some(last) = last {
                 last
             } else if let Some(ref total) = total {
@@ -262,7 +266,7 @@ pub(super) fn parse(line: Line, kind: &SourceKind, state: &mut ParseState) -> Op
                 &state.model,
                 t,
                 true,
-            )
+            ).map(|mut e| { e.session_aggregate = baseline; e })
         }
         SourceKind::Claude => {
             if line.kind != "assistant" || line.message.id.is_empty() {

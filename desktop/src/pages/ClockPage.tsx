@@ -1,3 +1,5 @@
+import { TimeZonePicker } from '../TimeZonePicker';
+import { zoneFormat, zoneLabel } from '../zones';
 import { useEffect, useState } from 'react';
 import { AlarmClock, Clock3, Timer, TimerReset, RefreshCw, Plus, Pencil, Trash2, Plug } from 'lucide-react';
 import { useDesk, useDirtyGuard } from '../context';
@@ -33,9 +35,9 @@ function TimeReadout({at,epoch,zone}:{at:number;epoch:number;zone?:string}){
   const now=new Date(epoch+Math.max(0,tick-at));
   try {
     if(!zone || !Number.isFinite(now.getTime()))return <strong>—</strong>;
-    const time=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,timeStyle:'medium',hourCycle:'h23'}).format(now);
-    const date=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,dateStyle:'full'}).format(now);
-    return <><strong>{time}</strong><span>{date} · {zone}</span></>;
+    const time=zoneFormat(zone,now,{timeStyle:'medium',hourCycle:'h23'});
+    const date=zoneFormat(zone,now,{dateStyle:'full'});
+    return <><strong>{time}</strong><span>{date} · {zoneLabel(zone,+now)}</span></>;
   }catch{return <><strong>—</strong><span>设备时区无法解析</span></>;}
 }
 function alarmInput({id,hour,minute,weekdays,label,enabled,sound,volume,snoozeMinutes}:ClockAlarmInput):ClockAlarmInput{
@@ -58,7 +60,7 @@ export default function ClockPage(){
   return <DeviceClock key={app.device.id+'|'+app.device.address}/>;
 }
 function DeviceClock(){
-  const {connect,notify,navigate}=useDesk();
+  const {connect,notify,deviceSettings,editDeviceSettings,pendingDeviceSync,syncDevice,busy:syncing}=useDesk();
   const {record,error,busy,online,act:send,syncTime}=useDeviceClock();
   const snapshot=record?.snapshot, at=record?.at??0;
   const timer=snapshot?.timer, watch=snapshot?.stopwatch;
@@ -91,16 +93,16 @@ function DeviceClock(){
     return <button className={'button'+(primary?' primary':'')} disabled={!ready||!enabled} onClick={()=>void send(action)}>{label}</button>;
   }
   return <div className="device-clock-page clock-workspace">
-    <PageActions>{(tab==='alarms'||draft)?<button title='同步闹钟到设备' aria-label='同步闹钟到设备' className={'button sync-device'+(dirty?' primary has-changes':'')} disabled={!ready||!dirty||conflict} onClick={()=>void sync()}><RefreshCw size={15}/>同步到设备</button>:!online?<button className="button" onClick={connect}><Plug size={15}/>连接设备</button>:null}</PageActions>
+    <PageActions>{(tab==='alarms'||draft)?<button title='同步闹钟到设备' aria-label='同步闹钟到设备' className={'button sync-device'+(dirty?' primary has-changes':'')} disabled={!ready||!dirty||conflict} onClick={()=>void sync()}><RefreshCw size={15}/>同步到设备</button>:!online?<button className="button" onClick={connect}><Plug size={15}/>连接设备</button>:tab==='clock'&&pendingDeviceSync?<button className="button sync-device primary has-changes" disabled={syncing} onClick={()=>void syncDevice()}><RefreshCw size={15}/>同步到设备</button>:null}</PageActions>
     <div className="dc-tabs" aria-label="时钟功能">{tabs.map(({id,label,Icon})=><button key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}><Icon size={16}/>{label}</button>)}</div>
     {error&&<p role="alert">{error}</p>}
     {snapshot?.warnings.map(w=><p className="dc-muted" key={w}>{w}</p>)}
     {snapshot?.ringing.map(r=><div className="dc-panel" key={r.id}><header><h2>{r.label||'设备提醒'}</h2><span>正在提醒</span></header><div className="dc-controls">{button('停止提醒',{type:'ring.dismiss',ringId:r.id})}{r.canSnooze&&button('稍后提醒',{type:'ring.snooze',ringId:r.id})}</div></div>)}
     {tab==='clock'&&<section key='clock' className="dc-panel"><header><h2><Clock3 size={18}/>设备时间</h2><small>{status}</small></header>
       <div className="dc-stage">{snapshot?.clockValid && snapshot.now?<TimeReadout at={at} epoch={Date.parse(snapshot.now)} zone={snapshot.timeZone}/>:<><strong>—</strong><span>{snapshot?'设备时间尚未校准':'连接后显示设备日期与时间'}{snapshot&&!snapshot.clockValid&&syncClockButton}</span></>}</div>
-      <div className="clock-overview"><div className="dc-row"><span><AlarmClock size={15}/>下个闹钟</span><b>{nextAlarm?nextAlarm.label+' · '+new Date(nextAlarm.nextAt!).toLocaleString('zh-CN',{timeZone:snapshot!.timeZone,weekday:'short',hour:'2-digit',minute:'2-digit'}):snapshot?'未设置':'—'}</b></div>
+      <div className="clock-overview"><div className="dc-row"><span><AlarmClock size={15}/>下个闹钟</span><b>{nextAlarm?nextAlarm.label+' · '+zoneFormat(snapshot!.timeZone,new Date(nextAlarm.nextAt!),{weekday:'short',hour:'2-digit',minute:'2-digit'}):snapshot?'未设置':'—'}</b></div>
       <div className="dc-row"><span><Timer size={15}/>计时器</span><b>{timer?stateNames[timer.state]:'—'}{timer && timer.state!=='idle'&&<> · <LiveNumber at={at} ms={timer.remainingMs} direction={timer.state==='running'?-1:0}/></>}</b></div><div className="dc-row"><span><TimerReset size={15}/>秒表</span><b>{watch?stateNames[watch.state]:'—'}{watch && watch.state!=='idle'&&<> · <LiveNumber at={at} ms={watch.elapsedMs} direction={watch.state==='running'?1:0}/></>}</b></div>
-      </div>{snapshot?.clockValid&&<div className="dc-row"><span>校准设备时间</span>{syncClockButton}</div>}<div className="dc-row"><span>设备时区</span><div className="dc-controls">{snapshot?.timeZone??'—'}<button className="button" onClick={()=>navigate('settings')}>设备设置</button></div></div></section>}
+      </div>{snapshot?.clockValid&&<div className="dc-row"><span>校准设备时间</span>{syncClockButton}</div>}<div className="dc-row"><span>设备时区</span><div className="dc-controls"><TimeZonePicker label="设备时区" value={deviceSettings.timeZone} onChange={timeZone=>editDeviceSettings({timeZone})}/></div></div></section>}
     {tab==='timer'&&<section key='timer' className="dc-panel"><header><h2><Timer size={18}/>倒计时</h2><small>{timer?stateNames[timer.state]:status}</small></header>
       <div className="dc-stage"><strong>{timer&&!canStart?<LiveNumber at={at} ms={timer.remainingMs} direction={timer.state==='running'?-1:0}/>:validSeconds?duration(seconds*1000):'—'}</strong><span>{timer?.recoveredPaused?'已恢复上次检查点，等待继续':!timer||canStart?'设定时长':'剩余时间'}</span></div>
       {(!timer||canStart)&&<><div className="dc-choice">{presets.map(n=><button key={n} aria-pressed={Number(minutes)===n && Number(extraSeconds)===0} onClick={()=>{setMinutes(String(n));setExtraSeconds('0');}}>{n} 分钟</button>)}</div>

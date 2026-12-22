@@ -2,7 +2,8 @@ import ToolBrand from '../ToolBrand';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Clock3, RefreshCw, Send } from 'lucide-react';
 import { useDesk } from '../context';
-import { command } from '../bridge';
+import { command, desktopRuntime } from '../bridge';
+import { useWindowVisible } from '../visibility';
 import { errorText, formatDate, Modal, Toggle } from '../ui';
 import PageActions from '../PageActions';
 import {
@@ -24,11 +25,49 @@ function RangeButtons<T extends keyof typeof rangeNames>({ options, value, onCha
   )}</div>;
 }
 
+type Rate = NonNullable<UsageSummary['rate']>;
+function RatePanel({ summary }: { summary: UsageSummary }) {
+  const { app } = useDesk();
+  const visible = useWindowVisible();
+  const [second,setSecond] = useState(() => Math.floor(Date.now()/1000));
+  const [instant,setInstant] = useState<Rate|null>(null);
+  useEffect(() => {
+    if (!visible || app.demoMode) return;
+    let active=true, timer=0;
+    function tick() { setSecond(Math.floor(Date.now()/1000)); }
+    async function poll() {
+      try {
+        const sample=await command<Rate|null>('visible_usage_rate');
+        if (active && sample) {
+          setInstant(previous => !previous || sample.updatedAtEpoch >= previous.updatedAtEpoch ? sample : previous);
+          tick();
+        }
+      } catch { /* Keep aging the previous sample on transient read failures. */ }
+      finally { if (active) timer=window.setTimeout(poll,15000); }
+    }
+    tick();
+    const ticks=window.setInterval(tick,1000);
+    if (desktopRuntime) void poll();
+    return ()=>{ active=false; window.clearInterval(ticks); window.clearTimeout(timer); };
+  },[visible,app.demoMode]);
+  const saved=summary.rate;
+  const rate=instant && instant.updatedAtEpoch>(saved?.updatedAtEpoch??0)?instant:saved;
+  const fresh=rate?.windowSeconds===60 && second>=rate.updatedAtEpoch && second-rate.updatedAtEpoch<60;
+  const live=fresh && rate.outputTokensPerMinute!=null && (rate.samples?.length || !rate.tokensPerMinute);
+  let output=0,total=0,requests=0;
+  if (live) for(const [time,all,out,count] of rate.samples??[]) {
+    if(time>second-60 && time<=second) { output+=out; total+=all; requests+=count; }
+  }
+  return <section className="usage-panel usage-rate">
+    <h2>实时输出<span>{!live?'待采集':requests?requests.toLocaleString()+' 条请求':'等待中'}</span></h2>
+    <strong>{live?output.toLocaleString():'—'} <small>TPM</small></strong>
+    <p>{live?'近 60 秒含输入和缓存共 '+total.toLocaleString()+' Token':'等待最近 60 秒的用量记录'}</p>
+    <div className="usage-rate-meta"><span>最近采集</span><time>{formatDate(rate?.updatedAt??summary.collectedAt)}</time></div>
+  </section>;
+}
+
 function Headline({ summary, period }: { summary: UsageSummary; period: UsagePeriod }) {
   const view = useMemo(() => usageView(summary, period), [summary, period]);
-  const rate = summary.rate;
-  const age = rate ? Date.now() / 1000 - rate.updatedAtEpoch : Infinity;
-  const live = rate && summary.freshness === 'current' && age >= 0 && age < 90 ? rate : null;
   return <div className="usage-hero-grid">
     <section className="usage-panel usage-total">
       <h2>总 Token<span>{rangeNames[period]}</span></h2>
@@ -41,12 +80,7 @@ function Headline({ summary, period }: { summary: UsageSummary; period: UsagePer
       </div>)}</div>
       {!view.split && view.ready && <small className="usage-footnote">此范围的构成明细尚未同步。</small>}
     </section>
-    <section className="usage-panel usage-rate">
-      <h2>实时速率<span>{live && live.tokensPerMinute > 0 ? '有新记录' : '等待中'}</span></h2>
-      <strong>{live ? tokenNumber(live.tokensPerMinute) : '—'} <small>TPM</small></strong>
-      <p>{live ? '最近 60 秒计入的 Token' : '等待新的用量记录'}</p>
-      <div className="usage-rate-meta"><span>最近采集</span><time>{formatDate(summary.collectedAt)}</time></div>
-    </section>
+    <RatePanel summary={summary}/>
   </div>;
 }
 
@@ -387,7 +421,7 @@ export default function UsagePage() {
     {u.coverage === 'partial' && <div className="usage-coverage-note" role="status"><strong>统计未完整</strong><span>{(u.collectionWarnings || []).join('；') || '历史记录尚未完整读取，正在后台补齐。'}</span></div>}
     <div className="usage-content" role="tabpanel" id="usage-tabpanel" aria-labelledby={'usage-tab-' + tab} key={tab}>
       {tab === 'overview' && <>
-        <div className="usage-period-content" key={period}><Headline summary={u} period={period}/><DailyStack period={period} today={today} records={records}/></div>
+        <div className="usage-period-content"><Headline summary={u} period={period}/><DailyStack period={period} today={today} records={records}/></div>
         <div className="usage-middle-grid"><Calendar records={records} today={today} activity={u.activityYear}/><Quotas quotas={quotas} compact configure={() => setSettingsOpen(true)} showAll={() => setTab('sources')}/></div>
         <div className="usage-stat-strip">
           {[[view.ready ? view.active : '—', '活跃天数'],

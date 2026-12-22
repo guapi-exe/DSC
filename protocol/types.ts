@@ -1,5 +1,5 @@
 /** Shared v1 contract. Cards run on the T113, not inside the desktop webview. */
-import type { IdleClockSettings } from './screensaver';
+import type { IdleClockSettings, IdlePolicy } from './screensaver';
 import type { ClockAction, ClockSnapshot } from './clock';
 import type {NotesAction,NotesSnapshot} from './notes';
 import type { LocalPrinterAction, LocalPrinterSnapshot } from './printers';
@@ -23,7 +23,7 @@ export interface SceneNode {
   motion?: 'selection' | 'action-focus'; focusInset?: number;
   align?: 'left' | 'center' | 'right'; strokeWidth?: number;
   centered?: boolean; knobRadius?: number;
-  icon?: 'monitor' | 'copy' | 'wifi' | 'sun' | 'volume-2' | 'moon' | 'settings' | 'x' | 'chevron-left' | 'clock' | 'hourglass' | 'timer' | 'alarm-clock' | 'cpu' | 'memory-stick' | 'thermometer' | 'activity' | 'network' | 'file-text' | 'square-check' | 'timer-reset' | 'minus' | 'plus' | 'circle-play';
+  icon?: 'monitor' | 'copy' | 'wifi' | 'sun' | 'volume-2' | 'moon' | 'settings' | 'x' | 'chevron-left' | 'clock' | 'hourglass' | 'timer' | 'alarm-clock' | 'cpu' | 'memory-stick' | 'thermometer' | 'activity' | 'network' | 'file-text' | 'square-check' | 'timer-reset' | 'minus' | 'plus' | 'circle-play' | 'gpu' | 'fan' | 'arrow-down' | 'arrow-up' | 'map-pin' | 'chevron-right' | 'chevron-down' | 'refresh-cw' | 'wind' | 'droplet' | 'waves' | 'thermometer-sun' | 'cloud' | 'cloud-sun' | 'cloud-moon' | 'cloud-rain' | 'cloud-snow' | 'cloud-fog' | 'cloud-lightning' | 'cloud-rain-wind' | 'sunrise' | 'sunset' | 'gauge' | 'eye' | 'search' | 'check' | 'delete' | 'locate-fixed' | 'umbrella' | 'navigation-2' | 'wx-coast';
   rangeMin?: number; rangeMax?: number; xValues?: number[];
   palette?: string[]; startWeekday?: number; cellGap?: number;
   series?: SceneSeries[]; variant?: 'stacked' | 'candles'; bucketSize?: number;
@@ -42,7 +42,10 @@ export interface UsageHistory { from: string; to: string; coverage: 'complete'|'
 export interface UsageActivityYear { year: number; from: string; to: string; values: Array<number|null>; coverage: 'complete'|'partial'|'unknown' }
 export interface QuotaWindow { id: string; label: string; remainingPercent: number|null; resetAt: string|null; unit: 'percent'|'count'|'currency'; remaining: number|null; limit: number|null; status: string; currency?: string|null }
 export interface QuotaSnapshot { tool: string; plan: string|null; status: 'ok'|'stale'|'notInstalled'|'needsAuth'|'disabled'|'unsupported'|'noData'|'error'; updatedAt: string|null; source: string; windows: QuotaWindow[] }
-export interface UsageRate { tokensPerMinute: number; requestsPerMinute: number; windowSeconds: number; updatedAt: string; updatedAtEpoch: number }
+export interface UsageRate {
+  tokensPerMinute: number; requestsPerMinute: number; windowSeconds: number; updatedAt: string; updatedAtEpoch: number;
+  outputTokensPerMinute?: number; samples?: [epoch: number, total: number, output: number, requests: number][];
+}
 export interface UsageSummary {
   source: string; scope: string; collectedAt: string | null; sourceLastEventAt: string | null;
   freshness: Freshness; period: string; timeZone: string; requests: number;
@@ -80,9 +83,11 @@ export interface DataSnapshot {
 export interface DeviceSettings {
   mode: Mode; brightness: number; speakerVolume?: number | null; rotation: 0 | 90 | 180 | 270; theme: 'dark' | 'light';
   layout: 'single' | 'grid'; activeCardId: string; cardOrder: string[];
+  cardSpans?: Record<string, 1 | 2 | 4>; quietNotifications?: boolean;
   carouselEnabled: boolean; carouselSeconds: number; fpsLimit: number;
   encoderReversed: boolean; showStatusBar: boolean; timeZone: string;
   idleClock: IdleClockSettings;
+  idlePolicy: IdlePolicy;
   secondaryDisplay: SecondaryDisplaySettings;
 }
 export interface DeviceInfo { id: string; name: string; address: string; connected: boolean; firmwareVersion: string | null; runtimeVersion: string | null; width: number; height: number; lastSeenAt: string | null; capabilities: string[] }

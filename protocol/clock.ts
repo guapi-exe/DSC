@@ -4,7 +4,7 @@
  * Lua context: ctx.clock (clock permission). CardAction.clock uses ClockAction
  * and requires clock.control; it executes only after an explicit user action.
  */
-export type ClockTimeZone = 'UTC' | 'Asia/Shanghai' | 'Asia/Tokyo';
+export type ClockTimeZone = keyof (typeof import('./time-zones.json'))['zones'];
 export type ClockSound = 'beep' | 'chime' | 'silent' | `custom-${string}`;
 export interface ClockSoundEntry { id: ClockSound; name: string; sha256: string; bytes: number; durationMs: number; createdAt: string|null; referenced: boolean; available: boolean }
 export interface ClockSoundPreview { playing: boolean; sound: ClockSound|null; volume: number; remainingMs: number }

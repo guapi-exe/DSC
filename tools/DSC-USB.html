@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>DSC · USB 投屏</title>
+<style>
+:root{color-scheme:light dark;--canvas:#fff;--rail:#f5f6f7;--soft:#f1f2f4;--ink:#202429;--muted:#626974;--line:#e4e6e9;--action:#25292e;--on:#fff;--online:#237750;--error:#a23c37}
+@media(prefers-color-scheme:dark){:root{--canvas:#202226;--rail:#161719;--soft:#26282c;--ink:#eff0f3;--muted:#a7adb5;--line:#34373b;--action:#eceef2;--on:#212327;--online:#8ec5a7;--error:#f0a4a0}}
+*{box-sizing:border-box}body{margin:0;background:var(--rail);color:var(--ink);font:15px/1.6 'Segoe UI','Microsoft YaHei',sans-serif;display:grid;place-items:center;min-height:100svh;padding:24px}main{width:min(780px,100%);border:1px solid var(--line);border-radius:18px;background:var(--canvas);overflow:hidden}header,footer,header b,.row{display:flex;align-items:center;gap:12px}header{padding:18px 26px;border-bottom:1px solid var(--line);justify-content:space-between}header b{font-size:19px;letter-spacing:-.6px;gap:9px}header svg{padding:5px;width:30px;height:30px;background:var(--action);color:var(--on);border-radius:8px}small,#state,footer,details,p{color:var(--muted)}#state,footer,details{font-size:13px}#state::before{display:inline-block;content:'';width:7px;height:7px;background:currentColor;vertical-align:2px;margin-right:7px;border-radius:50%}#state.on{color:var(--online)}.body{display:grid;grid-template-columns:1.05fr 1fr;gap:38px;padding:36px 30px;align-items:center}.preview{background:var(--soft);display:grid;place-items:center;border-radius:12px;min-height:260px;position:relative;overflow:hidden}.screen{position:relative;display:grid;place-items:center;width:70%;aspect-ratio:4/3;background:#191b1e;color:#e8eaec;border-radius:14px;border:6px solid #101112;box-shadow:0 9px 14px #0002}.screen::after{content:'';position:absolute;top:50%;left:calc(100% + 6px);width:25%;height:5px;transform:translateY(-50%);background:linear-gradient(to right,#73787c 9%,#35393c 9% 30%,#999fa4 30%)}.screen strong{font:600 27px/1 'Segoe UI',sans-serif;letter-spacing:-1px}canvas{display:block;width:100%;height:100%;border-radius:8px}section{min-width:0}h1{font-size:23px;line-height:1.35;margin:0 0 9px;letter-spacing:-.5px}p{margin:0 0 20px;min-height:3.2em;font-size:14px}button,input{font:inherit;border:1px solid var(--line);padding:10px 15px;border-radius:9px;background:var(--canvas);color:inherit}button{cursor:pointer;font-weight:550;transition:opacity .12s}button:hover{opacity:.84}button:disabled{cursor:wait;opacity:.6}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--muted);outline-offset:3px}#main{background:var(--action);border-color:var(--action);color:var(--on);flex:1}input{width:100%;font:600 24px/1.25 Consolas,monospace;letter-spacing:.42em;text-align:center;margin-bottom:14px;padding-left:calc(15px + .42em);background:var(--rail)}#error{color:var(--error);font-size:13px;margin-top:12px}#stats{font-variant-numeric:tabular-nums;margin-top:13px;font-size:13px;color:var(--muted)}footer{border-top:1px solid var(--line);padding:16px 26px;justify-content:space-between;flex-wrap:wrap}details{padding:0 26px 18px;line-height:1.8}summary{cursor:pointer;width:fit-content;color:var(--ink)}ul{padding-left:1.5em;margin:8px 0}footer span{display:flex;align-items:center;gap:6px}[hidden]{display:none!important}@media(max-width:670px){body{padding:12px}.body{grid-template-columns:1fr;padding:20px;gap:22px}.preview{min-height:180px}.screen{max-width:185px}header,footer,details{padding-left:20px;padding-right:20px}footer{gap:4px}h1{font-size:21px}}@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.4"/><path d="M12 17v4m-4 0h8"/></svg>DSC</b><span id="state">未连接</span></header>
+<div class="body"><div class="preview" aria-hidden="true"><div class="screen"><strong id="wordmark">DSC</strong><canvas width="1280" height="960" hidden></canvas></div></div>
+<section><h1 id="title">USB 一线投屏</h1><p id="hint">用数据线连接电脑和屏幕的 DATA 口，让屏幕停在卡片主页。</p>
+<form autocomplete="off"><input id="pin" aria-label="屏上的六位投屏码" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" hidden>
+<div class="row"><button id="main" type="submit">连接屏幕</button><button type="button" id="cancel" hidden>取消</button></div></form>
+<div role="alert" id="error" hidden></div><div role="status" id="stats" hidden></div></section></div>
+<details><summary>找不到屏幕？</summary><ul><li>用 Windows 版 Edge 或 Chrome 打开此文件。在 USB 列表中选择 Tina ADB，部分电脑显示为 Android 或 ADB。</li><li>换用能传数据的线。此模式需要 Windows 已为设备加载 WinUSB，以及支持临时投屏的 DSC 固件。</li><li>请先退出占用同一 USB 接口的 DSC 客户端或安卓调试工具。需要独立扩展桌面时，请用 DSC 客户端。</li></ul></details>
+<footer><span>仅共享选中的画面</span><span>通过 USB 本地传输 · 不含音频</span></footer>
+</main>
+<script>
+'use strict';
+// A single stop-and-wait USB channel to the DSC service. No shell or
+// user-supplied destination. Connections and codes stay in this tab only.
+const utf = new TextEncoder(), text = new TextDecoder();
+const join = (a,b) => { const c=new Uint8Array(a.length+b.length); c.set(a); c.set(b,a.length); return c; };
+const fail = msg => { throw new Error(msg); };
+async function limit(p, ms=6000) {
+  let timer;
+  try { return await Promise.race([p,new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(new Error('屏幕没有响应，请检查数据线并重新连接。')),ms);
+  })]); } finally { clearTimeout(timer); }
+}
+const usbFilter={vendorId:0x18d1,productId:0xd002,classCode:255,subclassCode:66,protocolCode:1};
+const checksum = data => { let n=0; for (const byte of data) n+=byte; return n>>>0; };
+class ScreenUSB {
+  constructor(device) { this.device=device; this.local=0; this.peer=0; this.chunk=4096; }
+  async connect() {
+    const d=this.device;
+    if (d.vendorId!==usbFilter.vendorId || d.productId!==usbFilter.productId) fail('请选择 DSC 屏幕。');
+    await d.open();
+    if (!d.configuration) await d.selectConfiguration(1);
+    const i=d.configuration.interfaces.find(({alternate:a})=>a.interfaceClass===255 && a.interfaceSubclass===66 && a.interfaceProtocol===1);
+    if (!i) fail('这个 USB 接口不支持 DSC 投屏。');
+    await d.claimInterface(i.interfaceNumber);
+    this.out=i.alternate.endpoints.find(e=>e.type==='bulk' && e.direction==='out');
+    this.inp=i.alternate.endpoints.find(e=>e.type==='bulk' && e.direction==='in');
+    if (!this.inp || !this.out || !this.out.packetSize) fail('没有可用的 USB 数据通道。');
+    await this.send('CNXN',0x01000000,4096,utf.encode('host::\0'));
+    for (let i=0;i<8;i++) {
+      const r=await this.read();
+      if (r.cmd==='AUTH') fail('此设备要求专用调试授权。请改用 DSC 客户端。');
+      if (r.cmd==='CNXN' && r.b>=256) { this.chunk=Math.min(this.chunk,r.b); return; }
+    }
+    fail('USB 握手未完成，请重新插入数据线。');
+  }
+  async output(data) {
+    const r=await this.device.transferOut(this.out.endpointNumber,data);
+    if (r.status!=='ok' || r.bytesWritten!==data.length) fail('USB 写入中断。');
+  }
+  async send(cmd,a,b,data=new Uint8Array()) {
+    const bytes=new Uint8Array(24), h=new DataView(bytes.buffer);
+    bytes.set(utf.encode(cmd)); h.setUint32(4,a,true); h.setUint32(8,b,true);
+    h.setUint32(12,data.length,true); h.setUint32(16,checksum(data),true);
+    h.setUint32(20,~h.getUint32(0,true),true);
+    await this.output(bytes); if (data.length) await this.output(data);
+  }
+  async input(n) {
+    const r=await this.device.transferIn(this.inp.endpointNumber,n);
+    if (r.status!=='ok' || r.data?.byteLength!==n) fail('USB 数据接收不完整。');
+    return new Uint8Array(r.data.buffer,r.data.byteOffset,n);
+  }
+  async read() {
+    const raw=await this.input(24), h=new DataView(raw.buffer,raw.byteOffset,24);
+    const get=i=>h.getUint32(i,true), size=get(12);
+    if ((get(0)^get(20))!==-1 || size>4096) fail('收到无效的 USB 数据头。');
+    const data=size?await this.input(size):new Uint8Array();
+    if (checksum(data)!==get(16)) fail('USB 校验失败，请重新连接。');
+    return {cmd:text.decode(raw.subarray(0,4)),a:get(4),b:get(8),data};
+  }
+  async open() {
+    if (this.peer) fail('上一次投屏还未结束。');
+    this.buffer=new Uint8Array(); this.local++;
+    await this.send('OPEN',this.local,0,utf.encode('tcp:17832\0'));
+    const p=await this.read();
+    if (p.cmd!=='OKAY' || !p.a || p.b!==this.local) fail('屏幕服务未就绪，请关闭其他 USB 连接后重试。');
+    this.peer=p.a;
+  }
+  async pump() {
+    const p=await this.read();
+    // The Tina USB daemon reports CLSE(0, local) after an HTTP reply.
+    // Only CLOSE may lack the remote ID; data and ACKs must match both.
+    const closed=p.cmd==='CLSE' && p.a===0 && !p.data.length;
+    if (p.b!==this.local || (!closed && p.a!==this.peer)) fail('USB 会话不匹配。');
+    if (p.cmd==='WRTE') {
+      if (this.buffer.length+p.data.length>32768) fail('屏幕回复过长。');
+      this.buffer=join(this.buffer,p.data); await this.send('OKAY',this.local,this.peer);
+    } else if (p.cmd==='CLSE') {
+      if(!closed)await this.send('CLSE',this.local,this.peer);
+      this.peer=0;
+    } else if (p.cmd!=='OKAY') fail('USB 会话中断。');
+    return p.cmd;
+  }
+  async write(data) {
+    for (let pos=0;pos<data.length;) {
+      let n=Math.min(this.chunk,data.length-pos);
+      // End every bulk write on a short packet. No dependency on the
+      // browser/WinUSB backend emitting a ZLP for a multiple of 512.
+      if (n%this.out.packetSize===0) n--;
+      await this.send('WRTE',this.local,this.peer,data.subarray(pos,pos+n));
+      pos+=n;
+      while ((await this.pump())!=='OKAY') if (!this.peer) fail('屏幕已结束投屏。');
+    }
+  }
+  async exchange(data, length) {
+    await this.write(data);
+    while (this.peer && this.buffer.length<length) await this.pump();
+    if (this.buffer.length!==length) fail('屏幕已退出投屏。');
+    const answer=this.buffer;this.buffer=new Uint8Array();return answer;
+  }
+  async http(path,body=null,session='',sequence=0) {
+    const video=path==='cast/hevc'||path==='cast/avc', jpeg=path==='cast/frame';
+    const upgrade=path==='cast/hevc'?'DSC-HEVC/1':'DSC-AVC/1';
+    const data=jpeg?body:body?utf.encode(JSON.stringify(body)):new Uint8Array();
+    if (session && !/^[a-f0-9]{64}$/i.test(session)) fail('投屏凭据无效。');
+    const headers=[(path==='health'?'GET':'POST')+' /v1/'+path+' HTTP/1.1','Host: localhost:17832','Content-Length: '+data.length];
+    if(session) headers.push('Authorization: DSC-Cast '+session);
+    if(video) headers.push('Connection: Upgrade','Upgrade: '+upgrade);
+    else headers.push('Connection: close','Content-Type: '+(jpeg?'image/jpeg':'application/json'));
+    if(jpeg) headers.push('X-DSC-Frame: '+sequence);
+    await this.open(); await this.write(join(utf.encode(headers.join('\r\n')+'\r\n\r\n'),data));
+    while (this.peer) {
+      await this.pump();
+      if (video && text.decode(this.buffer).startsWith('HTTP/1.1 101 ') && text.decode(this.buffer).endsWith('\r\n\r\n')) {
+        if(!text.decode(this.buffer).includes('\r\nUpgrade: '+upgrade+'\r\n'))fail('视频协议不匹配。');
+        this.buffer=new Uint8Array();return;
+      }
+    }
+    const [head,raw]=text.decode(this.buffer).split('\r\n\r\n');
+    const code=Number(head.split(' ')[1]);
+    if(code!==200 || video) {
+      const msg={403:'请核对屏幕上的六位码。',409:'屏幕正忙，请先返回卡片主页，再重新连接。',410:'投屏码已失效，请重新连接。',429:'申请过于频繁，请稍后重试。'}[code];
+      throw Object.assign(new Error(msg || '屏幕未接受请求，请检查固件版本。'),{code});
+    }
+    return JSON.parse(raw);
+  }
+  async close() {
+    if(this.peer) await this.send('CLSE',this.local,this.peer).catch(()=>{});
+    this.peer=0; await this.device.close().catch(()=>{});
+  }
+}
+
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas');
+const ctx=canvas.getContext('2d',{alpha:false});
+function draw(frame) {
+  const w=frame.displayWidth||frame.videoWidth, h=frame.displayHeight||frame.videoHeight;
+  if (!w || !h) fail('共享画面没有图像。');
+  const f=Math.min(canvas.width/w,canvas.height/h);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(frame,(canvas.width-w*f)/2,(canvas.height-h*f)/2,w*f,h*f);
+}
+// Single picture in flight. Drop stale captures before encoding, never
+// discard a reference picture from an active video chain.
+class Cast {
+  constructor(usb,grant,stream) {
+    this.usb=usb;this.grant=grant;this.stream=stream;this.seq=0;this.shown=0;this.needKey=true;
+    this.track=stream.getVideoTracks()[0];this.last=performance.now();this.frames=0;
+  }
+  async selectEncoder(tryHevc) {
+    if(!window.VideoEncoder || !window.VideoFrame)return;
+    for(const hevc of tryHevc ? [true,false] : [false]) {
+      if(!(hevc?this.grant.h265:this.grant.h264))continue;
+      const conf={width:1280,height:960,framerate:30,bitrate:4800000,latencyMode:'realtime',
+        ...(hevc ? {codec:'hev1.1.6.L120.B0',hevc:{format:'annexb'},hardwareAcceleration:'prefer-hardware'}
+                 : {codec:'avc1.42E020',avc:{format:'annexb'}})};
+      try {
+        const probe=await VideoEncoder.isConfigSupported(conf);
+        if(!probe.supported || (hevc && probe.config?.hevc?.format!=='annexb'))continue;
+        const enc=new VideoEncoder({output:chunk=>{
+          if(this.encoder!==enc)return;
+          const bytes=new Uint8Array(chunk.byteLength);chunk.copyTo(bytes);
+          this.pending?.resolve(bytes);
+        },error:e=>{if(this.encoder===enc)this.pending?.reject(e)}});
+        this.encoder=enc;this.hevc=hevc;enc.configure(conf);return;
+      } catch {
+        if(this.encoder?.state==='configured')this.encoder.close();
+        this.encoder=null;
+      }
+    }
+  }
+  async setup() {
+    await this.selectEncoder(true);
+    if(window.MediaStreamTrackProcessor) {
+      this.reader=new MediaStreamTrackProcessor({track:this.track,maxBufferSize:1}).readable.getReader();
+    } else {
+      this.video=document.createElement('video');this.video.muted=true;
+      this.video.srcObject=this.stream;await this.video.play();
+    }
+  }
+  async compress() {
+    const frame=new VideoFrame(canvas,{timestamp:Math.round(performance.now()*1000)});
+    try {
+      const job=new Promise((resolve,reject)=>{this.pending={resolve,reject};});
+      this.encoder.encode(frame,{keyFrame:this.needKey||this.seq%120===0});
+      return await limit(job,1900);
+    } finally { frame.close(); this.pending=null; }
+  }
+  async avc(bytes) {
+    if(bytes.length>524288) fail('视频帧过大，请减小共享窗口。');
+    const packet=new Uint8Array(bytes.length+8), v=new DataView(packet.buffer);
+    v.setUint32(0,++this.seq);v.setUint32(4,bytes.length);packet.set(bytes,8);
+    const ack=await limit(this.usb.exchange(packet,8),4800);
+    const reply=new DataView(ack.buffer,ack.byteOffset,8),status=reply.getUint32(4);
+    if(reply.getUint32(0)!==this.seq || (status!==1 && status!==2))fail('投屏回执无效。');
+    this.needKey=status===2;
+    if(this.needKey && ++this.recoveries>3)fail('硬件解码未恢复，请重新连接。');
+    if(!this.needKey)this.recoveries=0;
+    return !this.needKey;
+  }
+  async jpeg() {
+    for(const q of [.82,.63,.44,.28]) {
+      const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',q));
+      if(this.closed)return false;
+      if(blob && blob.size<=196608) {
+        const data=new Uint8Array(await blob.arrayBuffer());
+        if(this.closed)return false;
+        this.jpegWrite=limit(this.usb.http('cast/frame',data,this.grant.session,++this.seq));
+        try {await this.jpegWrite;return true;} finally {this.jpegWrite=null;}
+      }
+    }
+    fail('画面太复杂，请缩小共享窗口。');
+  }
+  async drain() {
+    if(!this.writing)return true;
+    const {ok,error}=await this.writing;
+    this.writing=null;
+    if(error)throw error;
+    return ok;
+  }
+  async send() {
+    if(this.encoder) {
+      let bytes;
+      try {
+        bytes=await this.compress();
+        if(!this.seq) {
+          const sets=new Set();let random=false;
+          for(let i=2;i+2<bytes.length;i++) {
+            if(bytes[i]!==1 || bytes[i-1] || bytes[i-2])continue;
+            const type=this.hevc?(bytes[i+1]>>1)&63:bytes[i+1]&31;
+            if(!this.hevc && type===7 && bytes[i+2]!==66)fail('编码不兼容。');
+            sets.add(type);
+            if(this.hevc?type>=19&&type<=21:type===5)random=true;
+          }
+          if(!random || !(this.hevc?[32,33,34]:[7,8]).every(t=>sets.has(t)) || bytes.length>524288)fail('编码不兼容。');
+        }
+      } catch(e) {
+        if(this.seq || this.closed)throw e;
+        if(this.encoder.state!=='closed')this.encoder.close();this.encoder=null;
+        if(this.hevc){
+          await this.selectEncoder(false);
+          if(this.encoder && !this.closed)return this.send();
+        }
+      }
+      if(this.closed)return false;
+      if(this.encoder) {
+        if(!this.seq)await limit(this.usb.http(this.hevc?'cast/hevc':'cast/avc',null,this.grant.session));
+        // Encode one frame while USB waits for the preceding ACK. A decoder
+        // recovery invalidates that prediction, so restart on the next IDR.
+        if(!await this.drain() || this.closed)return false;
+        this.writing=this.avc(bytes).then(ok=>{
+          if(ok&&!this.closed)this.presented();
+          return {ok};
+        },error=>({error}));
+        return false;
+      }
+    }
+    return this.jpeg();
+  }
+  async run() {
+    this.recoveries=0;await this.setup();
+    let next;
+    try {while(!this.closed) {
+      const t=performance.now();
+      if(this.reader) {
+        next??=this.reader.read();
+        let id;const entry=await Promise.race([next,new Promise(r=>{id=setTimeout(()=>r(null),2100);})]);
+        clearTimeout(id);
+        if(this.closed || entry?.done) {entry?.value?.close();next=null;break;}
+        if(!entry) {
+          await this.drain();
+          if(this.closed)break;
+          if(this.shown) {
+            if(this.encoder)await this.avc(new Uint8Array());else await this.jpeg();
+          } else if(t-this.last>8000) fail('未收到共享画面。');
+          continue;
+        }
+        next=null;
+        try {draw(entry.value);} finally {entry.value.close();}
+        // Ask for the next sample before encoding. Chrome otherwise starts
+        // the next capture wait only after compression has completed.
+        next=this.encoder?this.reader.read():null;
+        if(next)next.catch(()=>{});
+      } else draw(this.video);
+      if(await this.send() && !this.closed)this.presented();
+      // The track is already capped at 30 Hz. A timer per video frame can
+      // be throttled to 1 Hz when the shared tab takes foreground focus.
+      if(!this.reader || !this.encoder) {
+        const delay=(this.encoder?1000/30:125)-(performance.now()-t);
+        if(delay>1)await new Promise(r=>setTimeout(r,delay));
+      }
+    }} finally {
+      if(next)next.then(r=>r.value?.close(),()=>{});
+    }
+  }
+  presented() {
+    if(!this.shown)show('live');
+    this.shown++;this.frames++;
+    const elapsed=performance.now()-this.last;
+    if(elapsed>=1000 || this.shown===1) {
+      $('stats').hidden=false;
+      $('stats').textContent=(this.encoder?(this.hevc?'H.265':'H.264'):'JPEG 兼容模式')+' · 1280 × 960'+(elapsed>=1000?' · '+Math.round(1000*this.frames/elapsed)+' 帧/秒':'');
+      if(elapsed>=1000){this.last=performance.now();this.frames=0;}
+    }
+  }
+  stop() {
+    this.closed=true;this.stream.getTracks().forEach(t=>t.stop());
+    this.reader?.cancel().catch(()=>{});if(this.video)this.video.srcObject=null;
+    this.pending?.reject(new Error('共享已结束。'));
+    if(this.encoder?.state==='configured')this.encoder.close();
+  }
+}
+
+const views={
+  idle:['未连接','USB 一线投屏','用数据线连接电脑和屏幕的 DATA 口，让屏幕停在卡片主页。','连接屏幕'],
+  code:['等待验证','输入投屏码','查看 DSC 屏幕上的六位数字。投屏码两分钟内有效，仅用于本次共享。','验证投屏码'],
+  ready:['已连接','选择共享内容','请选择一个窗口、标签页或整个屏幕。确认后才开始传输。','选择画面'],
+  starting:['已连接','正在准备画面','等待屏幕显示第一帧。','停止共享'],
+  live:['投屏中','正在共享','保留此标签页。可以在这里停止共享，或轻触 DSC 屏幕退出。','停止共享']
+};
+let state='idle',usb,challenge,grant,cast,timer,busy=false,closing=false;
+function show(next) {
+  state=next;const v=views[next];
+  ['state','title','hint','main'].forEach((id,i)=>$(id).textContent=v[i]);
+  $('state').classList.toggle('on',['ready','live','starting'].includes(next));
+  $('pin').hidden=next!=='code';$('pin').required=next==='code';$('pin').value='';
+  $('cancel').hidden=next!=='code' && next!=='ready';
+  canvas.hidden=next!=='live';$('wordmark').hidden=!canvas.hidden;
+  $('error').hidden=true;$('stats').hidden=true;
+  if(next==='code')$('pin').focus();
+}
+function message(e) {
+  $('error').textContent=({NotFoundError:'没有选择屏幕，请检查 DATA 线或重试。',NotAllowedError:'未共享画面，可以重新选择。',
+    NetworkError:'USB 接口正忙或连接已断开，请退出占用设备的程序。',SecurityError:'浏览器拒绝 USB 访问。请使用 Edge 或 Chrome 打开本文件。',
+    InvalidStateError:'投屏已中断，请重新连接。'})[e.name]||e.message||'连接中断，请重新连接。';
+  $('error').hidden=false;
+}
+function lock(flag) {
+  busy=flag;$('main').disabled=flag;$('cancel').disabled=flag;$('pin').disabled=flag;
+}
+async function end(error) {
+  if(closing)return;closing=true;lock(true);clearTimeout(timer);
+  const link=usb, request=challenge, ticket=grant, live=cast;
+  usb=challenge=grant=cast=null;
+  live?.stop();
+  try {
+    if(live?.writing)await limit(live.writing,900);
+    if(live?.jpegWrite)await limit(live.jpegWrite,1100);
+    if(link?.device.opened && !link.peer && !live?.encoder) {
+      if(ticket) await limit(link.http('cast/stop',{},ticket.session),1300);
+      else if(request)await limit(link.http('cast/usb/cancel',{challengeId:request.challengeId}),1300);
+    }
+  } catch {} finally {
+    if(link)await limit(link.close(),1400).catch(()=>link.device.close().catch(()=>{}));
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    show('idle');if(error)message(error);closing=false;lock(false);
+  }
+}
+async function begin() {
+  const device=await navigator.usb.requestDevice({filters:[usbFilter]});
+  usb=new ScreenUSB(device);await limit(usb.connect());
+  const h=await limit(usb.http('health'));
+  if(!h.ok || !h.capabilities?.includes('cast.usb.guest.v1'))fail('请先将屏幕固件更新至支持 USB 临时投屏的版本。');
+  challenge=await limit(usb.http('cast/usb/request',{}));
+  if(!/^[a-f0-9]{32}$/i.test(challenge.challengeId))fail('屏幕未能生成投屏码。');
+  show('code'); timer=setTimeout(()=>end(new Error('投屏码已过期，请重新连接。')),120000);
+}
+async function confirmCode() {
+  const code=$('pin').value;
+  grant=await limit(usb.http('cast/usb/confirm',{challengeId:challenge.challengeId,code}));
+  challenge=null;clearTimeout(timer);show('ready');
+  timer=setTimeout(()=>end(new Error('等待共享超时，请重新连接。')),58000);
+}
+async function share() {
+  const link=usb;
+  const stream=await navigator.mediaDevices.getDisplayMedia({video:{width:{ideal:1280},height:{ideal:960},frameRate:{ideal:30,max:30}},audio:false,selfBrowserSurface:'exclude'});
+  if(link!==usb){stream.getTracks().forEach(t=>t.stop());return;}
+  clearTimeout(timer);show('starting');
+  const session=cast=new Cast(usb,grant,stream);
+  const finish=error=>{if(cast===session)void end(error);};
+  session.track.addEventListener('ended',()=>finish(),{once:true});
+  session.run().then(()=>finish(),finish);
+}
+document.querySelector('form').onsubmit=async e=>{
+  e.preventDefault();if(busy)return;lock(true);$('error').hidden=true;
+  try {
+    if(state==='idle')await begin();
+    else if(state==='code')await confirmCode();
+    else if(state==='ready')await share();
+    else await end();
+  } catch(e) {
+    if(state==='code' && e.code===403) {
+      $('pin').value='';message(e);
+    } else if(state==='ready' && e.name==='NotAllowedError') message(e);
+    else await end(e);
+  } finally {
+    if(!closing)lock(false);
+    if(state==='code')$('pin').focus();
+  }
+};
+$('cancel').onclick=()=>end();
+navigator.usb?.addEventListener('disconnect',e=>{if(e.device===usb?.device)void end(new Error('数据线已断开。'));});
+window.addEventListener('pagehide',()=>{void end();});
+if(!window.isSecureContext || !navigator.usb || !navigator.mediaDevices?.getDisplayMedia) {
+  lock(true);message(new Error('当前浏览器不支持 USB 投屏，请用 Windows 版 Edge 或 Chrome 打开本文件。'));
+}
+</script>
+</body>
+</html>

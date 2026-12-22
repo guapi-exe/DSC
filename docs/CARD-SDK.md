@@ -46,7 +46,9 @@ return {
 | `width`, `height` | 当前卡片画布像素尺寸；网格模式可能小于屏幕尺寸 |
 | `now` | 已按设备时区转换的 ISO 时间字符串 |
 | `epochSeconds` | UTC Unix 秒 |
-| `timeZone` | `UTC`、`Asia/Shanghai` 或 `Asia/Tokyo` |
+| `timeZone` | 设备选择的 IANA 时区名（如 `Asia/Shanghai`、`America/New_York`）或 `UTC`。可选值见 [时区表](../protocol/time-zones.json) 的 `zones` 字段 |
+| `timeZoneCity` | 城市的中文显示名。旧版固件没有这个字段时，可显示 `timeZone` |
+| `usageTimeOffsets` | 仅提供给有 `ai.usage` 权限的卡片。按统计时区列出当前时间前后 400 天的偏移变化，格式为交替排列的 UTC Unix 分钟数和新偏移分钟数（东为正）。第一对为窗口起点有效的规则 |
 | `theme`, `locale` | `dark` / `light` 与界面语言 |
 | `settings` | Manifest 中设置的当前值 |
 | `state` | 此卡片上次返回的本地状态 |
