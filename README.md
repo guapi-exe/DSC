@@ -1,26 +1,60 @@
-<img src="desktop/src-tauri/icons/128x128.png" width="72" alt="DSC">
-
 # DSC 桌面屏
 
-DSC 是桌面屏的管理软件。通过局域网配对设备，预览、编排和同步卡片，设置屏幕方向、亮度、时钟、便签和打印机，查看 AI 用量并管理固件。
+DSC 是一块能独立运行的触控桌面屏，也可以用作 Windows 的第二块屏幕。原型用全志 T113-S3 搭配 **2048 × 1536 的 iPad 拆机屏**，运行 Linux。
 
-[下载安装包](https://github.com/guapi-exe/DSC/releases) · [卡片开发](docs/CARD-SDK.md) · [打印机接入](docs/PRINTER-SETUP.md) · [构建与更新](docs/RELEASE.md)
+画 PCB 时，用 USB 或 Wi-Fi 扩展桌面，把芯片手册拖到旁边。电脑关机后，仍能在屏上设闹钟、记待办。连上 Wi-Fi，还能查天气、看 3D 打印进度。
 
-## Windows 临时投屏
+[下载桌面客户端](https://github.com/guapi-exe/DSC/releases) · [手机版（测试中）](mobile/README.md) · [打印机接入](docs/PRINTER-SETUP.md) · [自定义卡片](docs/CARD-SDK.md) · [构建与更新](docs/RELEASE.md)
 
-临时借用电脑时，下载 [DSC-USB.html](tools/DSC-USB.html)（也随新版 Release 提供），用 Chrome 或 Edge 打开文件。将屏幕停在卡片主页，用数据线接上 DATA 口。点「连接屏幕」，在 USB 列表里选这台 DSC，输入屏上的六位码，再选要共享的窗口或屏幕。结束时点「停止共享」或轻触 DSC。本次授权不会把电脑加入配对列表。
+<p>
+  <img src="docs/images/card-home.png" width="49%" alt="DSC 单卡桌面，时钟两侧为 3D 打印机和设备状态">
+  <img src="docs/images/pc-monitor.png" width="49%" alt="电脑性能卡片详情，显示 CPU、GPU、风扇和内存">
+</p>
 
-需要屏幕固件支持 USB 临时投屏，Windows 已为对应接口加载 WinUSB。这块屏在 USB 列表里的名称是 Tina ADB，部分设备也会显示 Android 或 ADB；如果接口被占用，请先退出正在使用它的客户端。画面按原比例放入 1280 × 960，优先使用 H.264，最高 30 帧/秒，兼容模式使用 JPEG。只传画面。需要扩展桌面、触摸回传或原画 60 Hz 时请使用完整客户端。
+## 屏上能做什么
 
-## 手机和平板
+- **安排桌面**：一页放一张大卡或最多四张小卡。滑动或转滚轮换卡，轻点看详情，长按调整大小和位置。晚上可以换成低亮时钟屏保。
+- **看打印进度**：屏幕可直连拓竹、Klipper / Moonraker 和 OctoPrint，查看多台打印机的进度、剩余时间和温度。拓竹也可通过云端接入。
+- **看电脑数据**：桌面客户端在后台运行时，屏上能看 CPU、GPU、内存和网速，也能按天查看 Codex、Claude Code 等工具的 Token 用量，区分输入、输出和缓存。
+- **做自己的卡片**：卡片用 Lua 编写，在屏上运行。可以从[示例](examples/hello-desk)改起，也能搭配[设计 Skill](skills/dsc-card-design) 和 MCP，让 AI 帮你制作、预览卡片。
 
-[DSC 手机版](mobile/README.md) 可直接配对桌面屏。Android 支持扫描或输入 IP，iPhone 和 iPad 默认输入 IP。输入屏幕上的六位码后，即可调节亮度、音量、方向、外观，选卡片、切换单卡与多卡、设置轮播和控制屏保。支持拖动编排卡片、手机画面投屏和屏幕稳定版固件升级，电脑关机后也能使用。新版接收端可选 H.264 高性能投屏或 JPEG 兼容模式。云升级需要支持加密更新并已配置单机密钥的基础固件。当前提供测试构建，iOS 需要另行签名。
+**开发中：** DSC Pocket 正在测试掌机游戏、USB 手柄和带截图的即时存档，尚未随公开版发布。
 
 ## 第一次使用
 
-1. 根据操作系统选择 Windows x64 安装程序、macOS Apple 芯片或 Intel 磁盘映像、Linux x64 AppImage 或 deb。Windows 完整版使用同名的 `.sha256` 文件校验，其他安装包对照本版 `SHA256SUMS`。
-2. 从托盘或菜单栏打开 DSC，让电脑和屏幕连接同一局域网。在设备列表中选择屏幕，输入屏上显示的六位配对码。
-3. 在「我的屏幕」中选卡片和显示选项，点击「同步到设备」。开机登录与托盘行为可在「设置」中修改。Windows 安装时注册当前用户登录项；macOS 和 Linux 首次运行正式版时注册。系统不提供托盘时直接打开窗口。
+从 [Releases](https://github.com/guapi-exe/DSC/releases) 选择安装包。Windows 两个版本选一个即可，升级时沿用原来的版本。
+
+| 想做什么 | 选哪个版本 |
+| --- | --- |
+| 把 DSC 当作 Windows 扩展屏 | Windows x64 **完整版**，另装配套虚拟显示驱动 |
+| 在电脑上编排卡片、管理屏幕、更新固件 | Windows x64 管理版、macOS（Apple 芯片或 Intel）或 Linux x64（AppImage 或 deb） |
+| 用手机调设置、编排卡片或投屏 | [手机版](mobile/README.md)。Android 提供[测试构建](https://github.com/guapi-exe/DSC/actions/workflows/mobile.yml)，iOS 需要自行签名 |
+
+**电脑首次配对**
+
+1. 让电脑和屏幕连到同一局域网，从系统托盘或菜单栏打开 DSC。没有托盘的系统会直接打开窗口。
+2. 在设备列表中选择屏幕，输入屏上显示的六位配对码。
+3. 在「我的屏幕」选卡片、调布局，预览后点「同步到设备」。想用扩展桌面，打开「副屏」，选择「自动」「有线」或「无线」，点「切换到副屏」。
+
+Windows 安装时会注册当前用户登录项；macOS 和 Linux 首次运行正式版时注册。想改为手动启动，可在「设置」中调整。
+
+<details>
+<summary>临时借用 Windows 电脑，只想共享窗口或屏幕</summary>
+
+从 [Releases](https://github.com/guapi-exe/DSC/releases) 下载 `DSC-USB.html`，用 Chrome 或 Edge 打开。让 DSC 停在卡片主页，用数据线将 DATA 口接到电脑。点「连接屏幕」，选中 DSC，输入屏上的六位码，再选要共享的窗口或屏幕。点「停止共享」或轻触 DSC 即可结束，电脑不会加入配对列表。
+
+需要屏幕固件支持 USB 临时投屏，且 Windows 已为对应接口加载 WinUSB。设备可能显示为 Tina ADB、Android 或 ADB。接口被占用时，请先退出占用它的客户端。
+
+此方式只传画面，按原比例缩放到 1280 × 960 以内，最高 30 帧/秒。优先使用 H.264，兼容模式使用 JPEG。需要独立扩展桌面或触摸回传，请使用 Windows 完整版。
+
+</details>
+
+<details>
+<summary>用手机或平板直接连接</summary>
+
+[DSC 手机版](mobile/README.md) 可直接配对桌面屏。先让手机和屏幕连到同一局域网。Android 支持扫描或输入 IP，iPhone 和 iPad 默认输入 IP。输入屏幕上的六位码后，即可调节亮度、音量、方向、外观，选卡片、切换单卡与多卡、设置轮播和控制屏保。支持拖动编排卡片、手机画面投屏和屏幕稳定版固件升级，电脑关机后也能使用。新版接收端可选 H.264 高性能投屏或 JPEG 兼容模式。云升级需要支持加密更新并已配置单机密钥的基础固件。
+
+</details>
 
 ## 桌面布局与实时预览
 
@@ -28,11 +62,16 @@ DSC 是桌面屏的管理软件。通过局域网配对设备，预览、编排�
 
 屏幕上也能直接调整：长按卡片约半秒，出现边框后松手切换尺寸，拖到同页另一张卡上松手交换位置。左右滑动翻页，轻点打开详情。点顶栏的「通知」或「控制中心」，或从屏幕顶部左半边、右半边分别下拉。通知中心保留本次开机最近 32 条记录。勿扰模式下普通通知只记入列表，闹钟和定时器照常提醒。
 
+<details>
+<summary>电脑性能与设备状态有什么区别？</summary>
+
 「电脑性能」用一页显示配对电脑的 CPU、GPU、内存、磁盘和网速。「设备状态」显示屏幕自身的负载。
 
 点击「电脑性能」可查看最近的负载曲线、频率和温度。Windows 版按设备提供的传感器显示风扇转速、显卡功耗、显存等数据。macOS 和 Linux 版可读取处理器型号、运行时间与系统盘用量。Linux 还会尝试读取 CPU 频率和温度。没有转速读数时，左下区域改为磁盘读写或系统概况。在「卡片 → 电脑性能」中可以调整这个区域、隐藏型号或关闭磁盘容量显示。
 
 打开卡片，点上方指标或底部标签可查看最近 30 次采样的趋势、平均值和峰值。新版屏幕按实际采样间隔绘图。DSC 在托盘运行即可；卡片可见时约每秒推送一次，进入屏保后暂停，停用卡片后停止发送。超过 9 秒没有新数据时，屏幕会显示等待连接。
+
+</details>
 
 ## 软件更新
 
@@ -40,11 +79,21 @@ DSC 是桌面屏的管理软件。通过局域网配对设备，预览、编排�
 
 有新版本时，设置入口会出现提示点。Windows 完整版只接收带副屏组件的完整包。已验证签名的更新可以在应用内安装；手动安装版请打开下载文件夹运行对应安装包。详见[校验和签名说明](docs/RELEASE.md#软件更新)。
 
+手动校验安装包时，Windows 完整版对照同名的 `.sha256` 文件，其他版本对照本次发布的 `SHA256SUMS`。
+
 ## 屏幕固件
 
 连接已配对的屏幕，打开「设备工具 → 固件管理」，点击「检查更新」。新安装默认使用 DSC 官方稳定版。已有自定义更新源或已关闭固件检查的用户，可以在「更新源」中切换。
 
 参加内测时，选择「DSC 官方 → 内测版」并保存，再输入与当前屏幕更新编号对应的授权码。授权码仅在本次页面中使用。下载后需单独确认安装，更新桌面软件不会改写屏幕固件。
+
+## 自定义卡片与扩展
+
+公开仓库包含[桌面客户端](desktop)、[手机客户端](mobile)、[内置卡片](cards)和[卡片 SDK](docs/CARD-SDK.md)。设备核心固件单独发布。
+
+- **自己写**：复制 [hello-desk](examples/hello-desk)，修改卡片 ID、名称和 Lua 脚本。在仓库根目录运行 `python tools/pack_card.py examples/hello-desk --output dist/hello.zip`，再在客户端导入并同步。
+- **用 AI 辅助**：打开「设置 → MCP 与 Skill」，将 MCP 启动配置添加到 AI 客户端，并参考[卡片设计 Skill](skills/dsc-card-design)。先用示例数据预览，再启用卡片、同步到屏幕。
+- **参考实现**：[时钟](cards/clock) · [天气](cards/weather) · [便签](cards/notes) · [设备状态](cards/system) · [电脑性能](cards/pc-monitor) · [AI 用量](cards/ai-usage) · [3D 打印机](cards/printers) · [桌面扩展](examples/extensions) · [协议](protocol)
 
 ## 开发
 
@@ -57,12 +106,6 @@ npm run tauri:dev
 ~~~
 
 只预览前端运行 `npm run dev`。构建前端运行 `npm run build`。进入 `desktop/src-tauri` 后运行 `cargo test --locked --lib`。安装包命令见 [发布流程](docs/RELEASE.md)。
-
-## 自定义界面
-
-- [cards](cards) 提供时钟、AI 用量、电脑性能、设备状态、便签和打印机。新卡片请使用独立 ID，参考 [示例](examples/hello-desk) 和 [设计 Skill](skills/dsc-card-design)。
-- 在仓库根目录运行 `python tools/pack_card.py examples/hello-desk --output dist/hello.zip`，随后在卡片管理中导入并同步。
-- 桌面扩展示例位于 [examples/extensions](examples/extensions)，协议与数据样例位于 [protocol](protocol)。
 
 ## 发布范围
 
