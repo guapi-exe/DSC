@@ -1,8 +1,14 @@
 # 版本发布与更新
 
+## 正式发布前
+
+[Android 与 macOS 平台签名](PLATFORM-SIGNING.md) 是稳定标签发布的必要步骤。先配好 Android 安装证书、指纹与 Apple 开发者凭据。正式版同时附带 `DSC-<版本>-android-universal.apk`，不进入桌面更新源。`main` 测试构建及带后缀的预发布标签不使用这两套平台密钥。
+
+在受保护的 `main` 先手动执行 [DSC signing check](../.github/workflows/signing-check.yml)，输入待发的 `vX.Y.Z`。演练从当前提交构建两种 Mac 架构的发送器，将应用及 DMG 送到 Apple 公证，并复查成品内的发送器，不发布安装包。核对四个检查作业均通过后再给该提交打标签。
+
 ## 桌面软件
 
-合并请求会编译前端并运行原生测试。推送 main 或在 main 手动运行 DSC desktop 还会生成四套安装包，保存在 Actions 的 DSC-test-* 产物中 7 天，每套附 SHA256SUMS。送测构建不读取发布签名密钥，不更新 Releases。Windows 产物是管理版，测试电脑副屏请使用另行提供的完整版。
+合并请求会编译前端并运行原生测试。推送 `main` 或从 Actions → DSC desktop → Run workflow 手动选择一个分支，还会生成 Windows x64、macOS Apple 芯片、macOS Intel 和 Linux x64 四套安装包，保存在 Actions 的 DSC-test-* 产物中 7 天，每套附 SHA256SUMS。送测构建不读取发布签名密钥，不更新 Releases。macOS 和 Linux 安装包从本仓库构建副屏组件；Windows 未配置发送组件时仅提供管理版。
 
 发布时从已验证的提交推送单个版本标签。以下仅为示例：
 
@@ -18,6 +24,20 @@ git push origin v1.0.0
 | Windows x64 | NSIS .exe | `npm run tauri -- build --bundles nsis -- --locked` |
 | macOS Intel / Apple 芯片 | .dmg | `npm run tauri -- build --bundles app,dmg -- --locked` |
 | Linux x64 | .deb、.AppImage | `npm run tauri -- build --bundles deb,appimage -- --locked` |
+
+### 副屏组件
+
+**macOS、Linux** 从本仓库的 `tools/streaming/` 构建发送器，构建完成后从安装包内验证采集和发送入口。参见 [原生依赖、权限和打包](UNIX-STREAMING.md)。不从外部 ZIP 导入这三个目标。
+
+**Windows x64** 在可信构建机预先打包。为仓库变量 `DSC_STREAMING_RUNTIMES` 设置 HTTPS ZIP 与 SHA-256，例如：
+
+```json
+{"windows-x86_64":{"url":"https://example.invalid/DSC-streaming-windows-x86_64.zip","sha256":"<64 位小写十六进制>"}}
+```
+
+Windows ZIP 根目录需有 `component-manifest.json`、`DSC-streaming.exe` 和依赖。工作流先校验 ZIP，再核对平台、架构和主程序哈希。地址不要包含凭据。设置 `DSC_REQUIRE_STREAMING=1` 时，缺包会中止 Windows 打包。
+
+本地校验用 `python scripts/stage-streaming.py --local <组件目录> --verify-only`。在干净的打包检出中去掉 `--verify-only` 后，才会写入资源目录并更新 Tauri 配置。打包后按[副屏说明](STREAMING.md)验收选屏、授权与撤销、声音、输入和重力方向。
 
 ### 软件更新
 
@@ -38,7 +58,21 @@ git push origin v1.0.0
 | Secret | TAURI_SIGNING_PRIVATE_KEY_PASSWORD | 对应口令 |
 | Variable | TAURI_SIGNING_PUBLIC_KEY | Tauri .pub 文件内容 |
 
-未配置时只发布手动安装包和 SHA256SUMS。缺一侧密钥会中止发版。签名发布仍生成 latest.json。新客户端从同一版本的 Releases 附件读取签名；macOS 使用 .app.tar.gz 和对应签名，手动安装使用 .dmg。Linux 应用内安装限 AppImage。未内置公钥的旧版本需手动安装首次签名版。持续使用同一签名密钥。升级签名与 Windows 代码签名、macOS Developer ID 和公证是不同流程；本工作流未附带平台证书。
+未配置时只发布手动安装包和 SHA256SUMS。缺一侧密钥会中止发版。签名发布仍生成 latest.json。新客户端从同一版本的 Releases 附件读取签名；macOS 使用 .app.tar.gz 和对应签名，手动安装使用 .dmg。Linux 应用内安装限 AppImage。未内置公钥的旧版本需手动安装首次签名版。持续使用同一签名密钥。升级签名与 Windows 代码签名、macOS Developer ID 和公证是不同流程。安装包的平台签名与公证见上文；Windows 代码签名仍需另行配置。
+
+## 副屏界面回归
+
+[副屏界面检查](../.github/workflows/streaming-ui.yml) 在合并请求和主分支运行，亦可手动执行。在仓库根目录使用 Node.js 22：
+
+```sh
+npm ci --prefix desktop --no-audit --no-fund
+npm ci --prefix scripts/streaming-ui --ignore-scripts --no-audit --no-fund
+node scripts/streaming-ui/node_modules/playwright/cli.js install --with-deps chromium webkit
+DSC_BROWSER=chromium node scripts/test-streaming-ui.mjs
+DSC_BROWSER=webkit node scripts/test-streaming-ui.mjs
+```
+
+脚本用前端生产构建渲染副屏页，替换设备状态和原生调用，核对镜像、扩展、输入授权、系统声音、原显示器消失以及旧版 WebView 选项控件。截图和无障碍树在 `output/playwright/streaming/<引擎>`。它不采集桌面，也不能代替 [macOS 和 Linux 原生采集、权限与安装包检查](UNIX-STREAMING.md)。
 
 ## 屏幕固件
 

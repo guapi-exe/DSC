@@ -26,6 +26,8 @@ pub(super) struct FileCache {
     pub tail: String,
     pub state: ParseState,
     pub events: BTreeMap<String, Event>,
+    #[serde(default, skip_serializing_if = "super::archive::Archive::is_empty")]
+    pub archive: super::archive::Archive,
     pub discarding: bool,
     pub malformed: u64,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -47,6 +49,26 @@ pub(super) struct SourceCache {
     pub history_version: u32,
     #[serde(default)]
     pub history_complete: bool,
+}
+impl FileCache {
+    pub(super) fn rows(&self) -> impl Iterator<Item = &Event> {
+        self.archive.rows().chain(self.events.values())
+    }
+}
+
+// Only append-only sources can be compacted. A snapshot/SQL source may
+// remove or replace a row in place. Its deletion semantics stay unchanged.
+fn compact_logs(cache: &mut SourceCache, kind: &SourceKind) {
+    if matches!(kind, SourceKind::Hermes | SourceKind::Opencode | SourceKind::Gemini | SourceKind::Cline | SourceKind::Roo) { return; }
+    let count = cache.files.values().map(|f| f.events.len()).sum::<usize>();
+    if count < MAX_EVENTS * 3 / 4 { return; }
+    let mut stamps: Vec<_> = cache.files.values().flat_map(|f| f.events.values().map(|e| e.timestamp)).collect();
+    let pivot = *stamps.select_nth_unstable(count - MAX_EVENTS / 4).1;
+    for file in cache.files.values_mut() {
+        if !file.pending_keys.is_empty() { continue; }
+        let old = file.events.extract_if(.., |_,e| e.timestamp <= pivot).collect();
+        file.archive.merge(old);
+    }
 }
 pub(super) struct Budget {
     pub remaining: u64,
@@ -624,7 +646,9 @@ pub(super) fn refresh_budget(
     }
     for file in cache.files.values_mut() {
         file.events.retain(|_, e| e.timestamp >= cutoff);
+        file.archive.expire(cutoff);
     }
+    compact_logs(cache, &source.kind);
     let mut files = discover(Path::new(&source.path), &source.kind, &mut budget)?;
     let file_count = files.len();
     let start = if file_count > 0 {
@@ -695,6 +719,7 @@ pub(super) fn refresh_budget(
     if file_count > 0 {
         cache.next_file = (start + processed) % file_count;
     }
+    compact_logs(cache, &source.kind);
     cache.history_complete = !budget.partial
         && errors == 0
         && (matches!(source.kind, SourceKind::Opencode | SourceKind::Hermes)
@@ -706,7 +731,7 @@ pub(super) fn refresh_budget(
     cache.status.last_scan_at = Some(chrono::Utc::now().to_rfc3339());
     let bad = cache.files.values().map(|f| f.malformed).sum::<u64>();
     let capped = cache.files.values().map(|f| f.events.len()).sum::<usize>() >= MAX_EVENTS;
-    let no_data = cache.files.values().all(|f| f.events.is_empty());
+    let no_data = cache.files.values().all(|f| f.events.is_empty() && f.archive.is_empty());
     cache.status.status = if errors > 0 || budget.partial || bad > 0 || !cache.history_complete {
         "stale"
     } else if no_data {
@@ -719,7 +744,7 @@ pub(super) fn refresh_budget(
         Some(format!("{errors} 个文件未能完整读取；保留已有统计"))
     } else if capped {
         Some(
-            "已达到每来源 100,000 条事件安全上限；一年历史仅包含已收录记录，重复刷新不会解除此上限"
+            "该来源的明细已达到安全上限，仅展示已采集的历史"
                 .into(),
         )
     } else if budget.partial || !cache.history_complete {
@@ -746,7 +771,7 @@ pub(super) fn refresh_budget(
     cache.status.last_event_at = cache
         .files
         .values()
-        .flat_map(|f| f.events.values())
+        .flat_map(FileCache::rows)
         .map(|e| e.timestamp)
         .max()
         .and_then(chrono::DateTime::from_timestamp_millis)

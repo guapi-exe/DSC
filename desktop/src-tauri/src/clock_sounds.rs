@@ -71,8 +71,9 @@ fn convert(app: tauri::AppHandle, name: Option<String>, start: f64) -> Result<Op
     let temporary = tempfile::Builder::new().prefix("clock-sound-").tempdir_in(cache).map_err(|_| "无法创建音频临时目录")?;
     let destination = temporary.path().join("sound.wav");
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/streaming/runtime");
-    let component = if cfg!(debug_assertions) && dev.is_dir() { dev } else { app.path().resolve("streaming", tauri::path::BaseDirectory::Resource).map_err(|_| "内置音频组件不可用")? }.join("DSC-streaming.exe");
-    if !cfg!(windows) || !component.is_file() {
+    let runtime = if cfg!(debug_assertions) && dev.is_dir() { dev } else { app.path().resolve("streaming", tauri::path::BaseDirectory::Resource).map_err(|_| "内置音频组件不可用")? };
+    let component = runtime.join(if cfg!(windows) { "DSC-streaming.exe" } else { "DSC-streaming" });
+    if !component.is_file() {
         // A canonical PCM file needs no external runtime on any platform.
         let mut wav = Vec::new();
         std::fs::File::open(&source).map_err(|_| "无法读取所选音频")?

@@ -77,7 +77,33 @@ pub fn hide(app: &AppHandle) -> Result<()> {
     }
     Ok(())
 }
+
+// GTK can allocate an indicator without any panel to display it. A missing
+// host must take the normal no-tray path so the window stays accessible.
+#[cfg(target_os = "linux")]
+fn tray_host() -> bool {
+    use dbus::blocking::{stdintf::org_freedesktop_dbus::Properties, Connection};
+    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+    let Ok(bus) = Connection::new_session() else {
+        return false;
+    };
+    let timeout = std::time::Duration::from_millis(300);
+    let owner: std::result::Result<(bool,), _> = bus
+        .with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", timeout)
+        .method_call("org.freedesktop.DBus", "NameHasOwner", (WATCHER,));
+    if !matches!(owner, Ok((true,))) {
+        return false;
+    }
+    bus.with_proxy(WATCHER, "/StatusNotifierWatcher", timeout)
+        .get::<bool>(WATCHER, "IsStatusNotifierHostRegistered")
+        .unwrap_or(false)
+}
+
 pub fn init(app: &AppHandle) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if !tray_host() {
+        return Err("当前桌面未提供状态图标区域，DSC 将使用主窗口".into());
+    }
     let show = MenuItem::with_id(app, "show", "打开 DSC", true, None::<&str>)
         .map_err(|e| e.to_string())?;
     let hide_item = MenuItem::with_id(app, "hide", "隐藏窗口", true, None::<&str>)
@@ -91,7 +117,7 @@ pub fn init(app: &AppHandle) -> Result<()> {
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .tooltip("DSC · 后台运行")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(!cfg!(windows))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
                 let _ = self::show(app);
@@ -116,14 +142,16 @@ pub fn init(app: &AppHandle) -> Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            if matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-            ) {
+            if cfg!(windows)
+                && matches!(
+                    event,
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                )
+            {
                 let _ = self::show(tray.app_handle());
             }
         });

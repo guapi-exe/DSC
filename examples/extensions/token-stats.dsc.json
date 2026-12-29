@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "id": "token-stats",
+  "name": "用量分析",
+  "version": "1.0.0",
+  "description": "输入、输出与缓存的变化。",
+  "icon": "layout",
+  "kind": "desktop.page",
+  "page": {
+    "id": "token-stats",
+    "name": "用量分析",
+    "description": "输入、输出与缓存的变化。",
+    "columns": 12,
+    "filter": {
+      "from": null,
+      "to": null,
+      "tools": [],
+      "providers": [],
+      "models": [],
+      "granularity": "day"
+    },
+    "widgets": [
+      {
+        "id": "unit-0-0",
+        "kind": "metric",
+        "title": "输入",
+        "layout": {
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "inputTokens"
+        },
+        "options": {}
+      },
+      {
+        "id": "unit-4-0",
+        "kind": "metric",
+        "title": "输出",
+        "layout": {
+          "x": 4,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "outputTokens"
+        },
+        "options": {}
+      },
+      {
+        "id": "unit-8-0",
+        "kind": "metric",
+        "title": "缓存读取",
+        "layout": {
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "cacheReadTokens"
+        },
+        "options": {}
+      },
+      {
+        "id": "unit-0-3",
+        "kind": "trend",
+        "title": "Token 趋势",
+        "layout": {
+          "x": 0,
+          "y": 3,
+          "w": 8,
+          "h": 5
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "totalTokens"
+        },
+        "options": {
+          "style": "line"
+        }
+      },
+      {
+        "id": "unit-8-3",
+        "kind": "breakdown",
+        "title": "用量构成",
+        "layout": {
+          "x": 8,
+          "y": 3,
+          "w": 4,
+          "h": 5
+        },
+        "binding": {
+          "source": "usage",
+          "metric": "totalTokens"
+        },
+        "options": {}
+      }
+    ]
+  }
+}

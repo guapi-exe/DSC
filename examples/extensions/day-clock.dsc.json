@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "day-clock",
+  "name": "日程时钟",
+  "version": "1.0.0",
+  "description": "按屏幕时区显示日期、时间与一句提醒。",
+  "icon": "clock",
+  "kind": "device.card",
+  "card": {
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "day-clock",
+      "name": "日程时钟",
+      "version": "1.0.0",
+      "description": "按屏幕时区显示日期、时间与一句提醒。",
+      "author": "DSC",
+      "category": "custom",
+      "icon": "Clock",
+      "accent": "#387962",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "clock"
+      ],
+      "settings": [
+        {
+          "key": "note",
+          "label": "提醒文字",
+          "type": "string",
+          "default": "留一点时间休息"
+        }
+      ]
+    },
+    "source": "return {\n  render = function(ctx)\n    local w,h = ctx.width,ctx.height\n    local ink = ctx.theme == \"dark\" and \"#F1F4F3\" or \"#202724\"\n    local mint = ctx.theme == \"dark\" and \"#91CFB0\" or \"#287252\"\n    local bg = ctx.theme == \"dark\" and \"#1D2220\" or \"#F3F6F4\"\n    local t = ctx.now or \"\"\n    local size = math.min(w, h)\n    return {width=w, height=h, background=bg, nodes={\n      {id=\"date\",type=\"text\",x=w*.075,y=h*.12,width=w*.85,height=h*.14,\n       text=string.sub(t,1,10),fontSize=size*.078,color=mint},\n      {id=\"time\",type=\"text\",x=w*.075,y=h*.28,width=w*.85,height=h*.39,\n       text=string.sub(t,12,16),fontSize=size*.285,color=ink},\n      {id=\"note\",type=\"text\",x=w*.075,y=h*.73,width=w*.85,height=h*.16,\n       text=ctx.settings.note or \"\",fontSize=size*.069,color=ink}\n    }}\n  end\n}\n"
+  }
+}

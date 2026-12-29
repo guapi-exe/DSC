@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "modular-day",
+  "name": "今日进度",
+  "version": "1.0.0",
+  "description": "查看本地时间和今日剩余时长。",
+  "author": "DSC",
+  "category": "custom",
+  "icon": "Clock",
+  "accent": "#237359",
+  "entry": "card.lua",
+  "refreshMs": 10000,
+  "permissions": [
+    "clock"
+  ],
+  "settings": [],
+  "surfaces": [
+    "preview",
+    "detail"
+  ]
+}

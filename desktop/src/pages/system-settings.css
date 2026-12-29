@@ -1,0 +1,31 @@
+/* Device settings: one device selection, one level of sections, shared rows. */
+.dsc-shell .system-settings{container-type:inline-size;grid-template-columns:minmax(0,1fr);max-width:1140px;gap:18px}
+.settings-toolbar,.settings-device,.settings-find,.settings-categories,.settings-categories button{display:flex;align-items:center}
+.settings-toolbar{justify-content:space-between;gap:16px;flex-wrap:wrap}
+.settings-device,.settings-find button,.settings-categories button{background:none;color:var(--ink);border:0;font:inherit;cursor:pointer}
+.settings-device{padding:0;gap:12px;text-align:left;min-width:0;max-width:100%}
+.settings-device-icon{position:relative;display:grid;place-items:center;width:42px;height:42px;flex:none;border:1px solid var(--border);background:var(--panel);border-radius:12px}
+.settings-device-icon i{position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;border-radius:50%;border:2px solid var(--panel);background:var(--muted)}
+.settings-device-icon i[data-connected=true]{background:#37966e}
+.settings-device>span:nth-child(2){display:grid;gap:3px;min-width:0}.settings-device strong{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-device small,.settings-device>svg,.settings-find small,.settings-find kbd{color:var(--muted);font-size:12px}
+.settings-device:hover>svg{color:var(--ink)}
+.settings-find{isolation:isolate;position:relative;z-index:5;width:clamp(220px,31%,340px);height:38px;gap:9px;color:var(--muted);background:var(--panel);border:1px solid var(--border);padding:0 11px;border-radius:9px}
+.settings-find:focus-within{border-color:var(--muted)}.settings-find kbd{font-family:inherit;white-space:nowrap}
+.dsc-shell .settings-find input{min-width:0;flex:1;border:0;background:none;padding:0;height:auto;box-shadow:none;outline:none;color:var(--ink);font-size:14px}
+.settings-find>button{display:grid;place-items:center;padding:5px}
+.settings-find [role=listbox]{position:absolute;top:calc(100% + 6px);right:0;width:min(340px,100cqi);padding:5px;max-height:clamp(140px,42vh,360px);overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:11px;box-shadow:0 10px 25px #0002}
+.settings-find [role=option]{display:flex;justify-content:space-between;gap:10px;padding:11px 10px;border-radius:6px;text-align:left;width:100%;font-size:14px}
+.settings-find [role=option]:is([aria-selected=true],:hover){background:var(--soft)}.settings-find p{font-size:14px;margin:12px}
+.settings-categories{gap:3px;padding:4px;background:var(--soft);border-radius:11px;flex-wrap:wrap}
+.settings-categories button{flex:1;min-height:36px;justify-content:center;gap:8px;font-size:14px;border-radius:8px;padding:5px 8px;white-space:nowrap;color:var(--muted);transition:background-color .13s,color .13s}
+.settings-categories button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 3px #0001}
+.settings-categories button:hover{color:var(--ink)}.settings-content{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.system-settings .desk-setting-row{min-height:64px}.system-settings .desk-setting-row>div:first-child{min-width:0}
+.system-settings .desk-setting-row p{line-height:1.55}.system-settings .brightness-control{width:32%;min-width:min(220px,100%)}
+.system-settings [data-found]{border-radius:6px;outline:2px solid var(--muted);outline-offset:2px;scroll-margin:22px}
+.system-settings .info-list dd{overflow-wrap:anywhere}.system-settings .desk-disclosure{min-width:0}
+.system-settings .hub-page{padding-bottom:0}.system-settings .hub-line:first-child{margin-top:0}
+@container (max-width:720px){.settings-categories button{font-size:13px;gap:4px;padding:5px 4px}.settings-categories svg{display:none}.system-settings .hub-scenes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (max-width:510px){.settings-find{width:100%}.settings-categories button{flex-basis:29%}.system-settings .desk-setting-row{flex-wrap:wrap}.system-settings .desk-settings-sheet{padding:0 13px}.system-settings .hub-scenes,.system-settings .hub-space dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:no-preference){.settings-content{animation:settings-in 145ms var(--ease)}@keyframes settings-in{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}}

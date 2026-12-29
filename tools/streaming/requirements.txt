@@ -1,0 +1,8 @@
+# CPython 3.11. Install binary wheels only, on the native target.
+# The v16 ARM wheel requires macOS 14. Keep Ventura on a compatible ABI.
+av==15.1.0 ; sys_platform == 'darwin'
+av==16.1.0 ; sys_platform == 'linux'
+numpy==2.2.6
+lz4==4.4.5
+cryptography==46.0.7
+pyinstaller==6.18.0

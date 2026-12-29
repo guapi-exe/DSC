@@ -76,8 +76,8 @@ internal class AvcCast(
     }
     private fun adapt(slow: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        if (now - adjusted < (if (slow) 700 else 2500)) return
-        val next = bounds.adjust(bitrate, slow)
+        if (now - adjusted < (if (slow) 425 else 2500)) return
+        val next = bounds.adjust(bitrate, slow, rate.cutCeiling)
         if (next != bitrate) runCatching {
             codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next) })
             bitrate = next
@@ -85,11 +85,11 @@ internal class AvcCast(
         }
         adjusted = now
     }
-    private fun report(active: VideoGeneration, elapsed: Long, overflow: Boolean) {
+    private fun report(active: VideoGeneration, elapsed: Long, overflow: Boolean, bytes: Int = 0) {
         if (closed || generation !== active || pendingSwitch != null) return
         val now = SystemClock.elapsedRealtime()
         val canGrow = plan.adaptive && linkLimit < hardLimit && now >= growAfter
-        when (rate.report(now, elapsed, overflow, canGrow)) {
+        when (rate.report(now, elapsed, overflow, canGrow, bytes)) {
             RateStep.HOLD -> Unit
             RateStep.CUT -> adapt(true)
             RateStep.RAISE -> adapt(false)
@@ -161,7 +161,8 @@ internal class AvcCast(
             it.isEncoder && it.isHardwareAccelerated
         }
     }
-    fun prepare(allowHevc: Boolean, allowAvc: Boolean, width: Int, height: Int): Surface? {
+    fun prepare(allowHevc: Boolean, allowAvc: Boolean, width: Int, height: Int,
+                previousRate: Int? = null): Surface? {
         // Android 12L+ fits the entire source into a Surface without distortion.
         if (android.os.Build.VERSION.SDK_INT < 32) return null
         captureWidth = width
@@ -184,7 +185,7 @@ internal class AvcCast(
                     val target = plan.budget(canvas, fps, hevc)
                     bounds = BitBudget(caps.bitrateRange.clamp(target.min), caps.bitrateRange.clamp(target.start),
                         caps.bitrateRange.clamp(target.max))
-                    bitrate = bounds.start
+                    bitrate = bounds.initial(previousRate)
                     val fmt = MediaFormat.createVideoFormat(mime, canvas.width, canvas.height).apply {
                         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                         setInteger(MediaFormat.KEY_PROFILE, if (hevc) MediaCodecInfo.CodecProfileLevel.HEVCProfileMain
@@ -266,7 +267,7 @@ internal class AvcCast(
             current.surface = null
             releaseEncoder()
             config = ByteArray(0); needKey = true; oversizedKeys = 0
-            val next = requireNotNull(prepare(hevc, !hevc, width, height))
+            val next = requireNotNull(prepare(hevc, !hevc, width, height, previousRate = bitrate))
             val canvas = requireNotNull(generation).canvas
             current.resize(canvas.width, canvas.height, density)
             current.surface = next
@@ -299,6 +300,7 @@ internal class AvcCast(
         // The semaphore prevents a slot being reused before the corresponding
         // feedback has read it. Publishing sent makes the timestamp visible.
         val queued = LongArray(4)
+        val sizes = IntArray(queued.size)
         worker("DSC-feedback") {
             var ack = 0
             while (!closed) {
@@ -312,7 +314,8 @@ internal class AvcCast(
                         active.acknowledge(seq.toLong())
                         if (stamp > 0) {
                             val elapsed = SystemClock.elapsedRealtime() - stamp
-                            handler.post { report(active, elapsed, false) }
+                            val bytes = sizes[seq and 3]
+                            handler.post { report(active, elapsed, false, bytes) }
                         }
                     }
                     2 -> if (active != null) handler.post {
@@ -335,6 +338,7 @@ internal class AvcCast(
             val frame = packet?.bytes ?: ByteArray(0)
             val seq = sent + 1
             queued[seq and 3] = packet?.queuedAt ?: 0L
+            sizes[seq and 3] = frame.size
             if (packet?.key == true) keySent = seq
             active.started(seq.toLong())
             sent = seq

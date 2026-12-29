@@ -123,7 +123,7 @@ fn complete_authoring_workflow_and_stale_revision() {
             .as_array()
             .unwrap()
             .len(),
-        10
+        12
     );
     let p = tool(
         &mut s,
@@ -322,4 +322,33 @@ fn tool_rate_budget_does_not_block_control_ping() {
         true
     );
     assert_eq!(request(&mut s, 9, "ping", json!({}))["result"], json!({}));
+}
+
+#[test]
+fn installed_sidebar_updates_preserve_page_and_reject_stale_writes() {
+    let root=tempfile::tempdir().unwrap();
+    let mut session=Session::new(root.path());
+    ready(&mut session);
+    let page=extensions::template(ExtensionKind::DesktopPage,"fleet-view","设备进度").unwrap();
+    extensions::save_extension(root.path(),&page,0,Origin::Mcp).unwrap();
+    extensions::set_enabled(root.path(),&page.id,true,1).unwrap();
+    let before=extensions::workspace_stamp(root.path()).unwrap();
+    let args=json!({"id":"fleet-view","expectedRevision":2,"sidebar":{"label":"设备进度","icon":"Printer3D","after":"printers","shortcuts":["printers","overview"]}});
+    let response=tool(&mut session,"dsc_sidebar_set",args.clone());
+    assert_eq!(response["result"]["structuredContent"]["revision"],3);
+    assert_eq!(response["result"]["structuredContent"]["extensions"][0]["sidebar"]["after"],"printers");
+    assert_ne!(before,extensions::workspace_stamp(root.path()).unwrap());
+    assert_eq!(tool(&mut session,"dsc_sidebar_set",args.clone())["result"]["isError"],true);
+    for field in ["icon","after","shortcuts"] {
+        let mut invalid=args.clone();invalid["expectedRevision"]=json!(3);
+        invalid["sidebar"][field]=if field=="shortcuts" {json!(["file:///tmp"])} else {json!("javascript:0")};
+        assert_eq!(tool(&mut session,"dsc_sidebar_set",invalid)["result"]["isError"],true);
+    }
+    let ws=extensions::get_workspace(root.path()).unwrap();
+    assert!(ws.extensions[0].enabled);
+    assert_eq!(serde_json::to_value(&ws.extensions[0].package.page).unwrap(),serde_json::to_value(&page.page).unwrap());
+    assert_eq!(tool(&mut session,"dsc_sidebar_reset",json!({"id":"fleet-view","expectedRevision":3}))["result"]["structuredContent"]["revision"],4);
+    let history=extensions::get_history(root.path(),&page.id).unwrap();
+    assert_eq!(history.snapshots.len(),2);
+    assert!(extensions::get_workspace(root.path()).unwrap().extensions[0].package.sidebar.is_none());
 }

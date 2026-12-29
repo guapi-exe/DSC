@@ -1,5 +1,6 @@
 //! Direct local usage accounting. No CC Switch runtime, credentials or network access.
 mod adapters;
+mod archive;
 mod hermes;
 mod parser;
 pub mod quotas;
@@ -120,30 +121,45 @@ fn write<T: Serialize>(path: &Path, data: &T) -> Result<()> {
     temp.persist(path).map_err(|_| "无法替换用量缓存")?;
     Ok(())
 }
-fn defaults() -> UsageConfig {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
+// Only absolute overrides are valid. A GUI launcher can have an unrelated
+// working directory and may not export HOME; dirs also checks the OS account.
+fn source_root(override_dir: Option<std::ffi::OsString>, fallback: PathBuf) -> PathBuf {
+    override_dir
         .map(PathBuf::from)
-        .unwrap_or_default();
+        .filter(|p| p.is_absolute())
+        .unwrap_or(fallback)
+}
+fn candidate_path(path: &Path) -> String {
+    if path.is_absolute() {
+        path.to_str().unwrap_or_default().into()
+    } else {
+        String::new()
+    }
+}
+fn defaults() -> UsageConfig {
+    let home = dirs::home_dir().unwrap_or_default();
+    let codex = source_root(std::env::var_os("CODEX_HOME"), home.join(".codex"));
+    let claude = source_root(std::env::var_os("CLAUDE_CONFIG_DIR"), home.join(".claude"));
+    let data = source_root(std::env::var_os("XDG_DATA_HOME"), home.join(".local/share"));
     let candidates = [
-        (SourceKind::Codex, home.join(".codex/sessions")),
-        (SourceKind::Claude, home.join(".claude/projects")),
+        (SourceKind::Codex, codex.join("sessions")),
+        (SourceKind::Claude, claude.join("projects")),
         (SourceKind::Gemini, home.join(".gemini/tmp")),
-        (
-            SourceKind::Opencode,
-            home.join(".local/share/opencode/opencode.db"),
-        ),
+        (SourceKind::Opencode, data.join("opencode/opencode.db")),
         (SourceKind::Pi, home.join(".pi/agent/sessions")),
     ];
     let testing = std::env::var("T113_DESK_TEST_MODE").as_deref() == Ok("1");
     UsageConfig {
         sources: candidates
             .into_iter()
-            .map(|(kind, path)| UsageSource {
-                id: kind.name().into(),
-                enabled: !testing && path.exists(),
-                kind,
-                path: path.to_string_lossy().into_owned(),
+            .map(|(kind, file)| {
+                let path = candidate_path(&file);
+                UsageSource {
+                    id: kind.name().into(),
+                    enabled: !testing && !path.is_empty() && file.exists(),
+                    kind,
+                    path,
+                }
             })
             .collect(),
         time_zone: "Asia/Tokyo".into(),
@@ -168,19 +184,11 @@ fn config(root: &Path) -> Result<UsageConfig> {
     Ok(config)
 }
 fn additional_sources() -> Vec<UsageSource> {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    #[cfg(windows)]
-    let code = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join("AppData/Roaming"))
+    let home = dirs::home_dir().unwrap_or_default();
+    // RoamingAppData, Library/Application Support, or $XDG_CONFIG_HOME.
+    let code = dirs::config_dir()
+        .unwrap_or_default()
         .join("Code/User/globalStorage");
-    #[cfg(target_os = "macos")]
-    let code = home.join("Library/Application Support/Code/User/globalStorage");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let code = home.join(".config/Code/User/globalStorage");
     [
         (SourceKind::Openclaw, home.join(".openclaw/agents")),
         (SourceKind::Omp, home.join(".omp/agent/sessions")),
@@ -199,7 +207,7 @@ fn additional_sources() -> Vec<UsageSource> {
         id: kind.name().into(),
         kind,
         enabled: false,
-        path: path.to_string_lossy().into_owned(),
+        path: candidate_path(&path),
     })
     .collect()
 }
@@ -244,7 +252,12 @@ fn validate(c: &UsageConfig) -> Result<()> {
         if s.enabled && s.path.is_empty() {
             return Err("启用的来源必须配置路径".into());
         }
-        if s.enabled && !paths.insert((s.kind.name(), s.path.to_ascii_lowercase())) {
+        let key = if cfg!(target_os = "linux") {
+            s.path.clone()
+        } else {
+            s.path.to_ascii_lowercase()
+        };
+        if s.enabled && !paths.insert((s.kind.name(), key)) {
             return Err("同一工具路径不能重复启用".into());
         }
     }
@@ -302,7 +315,7 @@ fn refresh_index(root: &Path, persist: bool) -> Result<Arc<Snapshot>> {
             continue;
         }
         if let Err(error) = scan::refresh(source, cache, cutoff) {
-            cache.status.status = if cache.files.values().any(|f| !f.events.is_empty()) {
+            cache.status.status = if cache.files.values().any(|f| f.rows().next().is_some()) {
                 "stale"
             } else {
                 "error"
@@ -334,7 +347,7 @@ pub fn catchup_pending(root: &Path) -> bool {
                         f.history_version < scan::CODEX_VERSION
                             || f.length.saturating_sub(f.offset) > 1024 * 1024
                     })
-                    && c.files.values().map(|f| f.events.len()).sum::<usize>() < scan::MAX_EVENTS
+                    && (c.files.values().all(|f|f.pending_keys.is_empty()) || c.files.values().map(|f| f.events.len()).sum::<usize>() < scan::MAX_EVENTS)
             })
         })
 }
@@ -403,7 +416,7 @@ fn events<'a>(c: &UsageConfig, i: &'a Index) -> BTreeMap<&'a str, (&'a Event, &'
             .filter(|x| x.fingerprint == fingerprint(s))
         {
             for file in cache.files.values() {
-                for event in file.events.values() {
+                for event in file.rows() {
                     let replace = all
                         .get(event.key.as_str())
                         .map(|(old, _)| {

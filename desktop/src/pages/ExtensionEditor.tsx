@@ -10,6 +10,11 @@ import ExtensionLayout from './ExtensionLayout';
 import { parsePackage, visualPage } from './extensionDraft';
 
 export type EditorSession={initial:string;id:string|null;revision:number;visual:boolean;created:boolean};
+const permissionLabels:Record<string,string>={
+  'desktop.usage':'本机 AI 用量','desktop.device':'设备状态','desktop.clock':'本地时间',
+  'desktop.audio':'麦克风电平','desktop.text':'自定义文字','device.storage.state':'卡片本地存储',
+  'device.clock':'屏幕时间','device.card':'设备卡片','desktop.page':'桌面页面',
+};
 const pretty=(value:unknown)=>JSON.stringify(value,null,2);
 type Props={session:EditorSession;onClose:()=>void;onOpen:(id:string)=>void};
 export default function ExtensionEditor({session,onClose,onOpen}:Props) {
@@ -65,10 +70,17 @@ export default function ExtensionEditor({session,onClose,onOpen}:Props) {
         <ExtensionLayout board={draft.page} onChange={page=>apply(pretty({...draft,page}))}/>
       </>:<label className="field-label">扩展包 JSON<textarea aria-label="扩展包 JSON" className="extension-editor" spellCheck={false} value={text} onChange={e=>apply(e.target.value)}/></label>}
       <input hidden ref={picker} type="file" accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)guardNavigation(()=>void run(async()=>{
-        if(f.size>524288)throw Error('文件超过 512 KiB。');const content=await f.text();apply(content);setMode('json');
+        if(f.size>524288)throw Error('文件超过 512 KiB。');const content=await f.text();
+        const pkg=parsePackage(content);
+        if(session.id && pkg.id!==session.id)throw Error('请选择当前扩展的文件，或从扩展中心单独导入。');
+        apply(content);setMode('json');
+        if(desktopRuntime)setValidation(await command<ExtensionValidation>('validate_extension',{extension:pkg}));
       }));}}/>
       {stale&&<p role="status" className="notice">扩展库已更新。草稿仍保留，可复制 JSON 后重新打开最新版本。</p>}
       {error&&<p role="alert" className="inline-error">{error}</p>}
+      {validation?.ok && validation.requiredCapabilities.length>0&&<div className="extension-permissions" role="note">
+        使用范围：{validation.requiredCapabilities.map(id=>permissionLabels[id]??id).join('、')}
+      </div>}
       {validation&&<p role="status" className={validation.ok?'field-help':'inline-error'}>{validation.ok?'校验通过':validation.errors.join(' · ')}{validation.warnings.length?' · '+validation.warnings.join(' · '):''}</p>}
       {preview?.ok&&<section><h3>示例预览</h3>{preview.scene?<Scene scene={preview.scene} label="设备卡片沙箱预览"/>:preview.svg?<img className="extension-diagram" src={'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(preview.svg)} alt="桌面页面示例预览"/>:<p>该扩展没有可用预览。</p>}</section>}
       {!desktopRuntime&&<p className="field-help">浏览器演示可编辑草稿。校验、预览、保存和启用使用桌面版本机服务。</p>}

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ai-usage",
   "name": "AI 用量",
-  "version": "2.1.1",
+  "version": "2.2.4",
   "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
   "author": "DSC",
   "category": "ai",
@@ -19,5 +19,152 @@
     "ai.usage",
     "storage.state"
   ],
-  "settings": []
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "默认详情页",
+      "type": "select",
+      "options": [
+        "last",
+        "overview",
+        "trends",
+        "sources"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "今日用量",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "日均用量",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "用量构成",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "活跃天数",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField5",
+      "label": "单日峰值",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscAccent1",
+      "label": "今日用量颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent2",
+      "label": "日均用量颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscOrder",
+      "label": "指标顺序",
+      "type": "string",
+      "default": "1,2"
+    },
+    {
+      "key": "dscChart",
+      "label": "桌面趋势图",
+      "type": "select",
+      "options": [
+        "auto",
+        "bars",
+        "line",
+        "area"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
 }

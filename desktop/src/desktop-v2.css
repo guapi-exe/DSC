@@ -84,7 +84,8 @@
 .quick-more{margin-top:auto;border:0;background:none;width:100%;border-top:1px solid var(--border);color:var(--ink);padding:20px 0 5px;font-size:14px;cursor:pointer}.quick-more svg:last-child{margin-left:auto}
 .hub-left.is-large{position:fixed;inset:0;z-index:35;padding:22px 5%;background:var(--canvas);overflow:auto}.is-large .hub-stage{--stage-height:calc(100vh - 100px)}.is-large .hub-strip,.is-large .hub-stage+.hub-heading{display:none}
 @media(max-height:810px),(max-width:1190px){.dsc-shell .rail-nav{gap:10px;padding-top:1px}.dsc-shell .rail-section+.rail-section{padding-top:10px}.dsc-shell .page-heading{min-height:64px;margin-bottom:15px;padding-block:12px}.dsc-shell .page-routes{margin-bottom:14px}.quick-controls{gap:17px;padding-left:20px}.quick-group .quick-option{min-height:40px}.screen-hub{gap:20px}.hub-strip{grid-auto-columns:calc((100% - 28px)/3)}.hub-stage{padding-inline:10px;margin-bottom:15px}.hub-stage:not(.is-large .hub-stage) .hub-frame{max-width:calc(100% - 80px)}.hub-prev,.hub-next{width:30px;height:30px}.hub-actions{gap:4px}.quick-controls .desk-segments button{font-size:13px}}
-.dsc-shell .stream-session .stream-metrics,.dsc-shell .stream-diagnostics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+.dsc-shell .stream-diagnostics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+@media(max-width:1120px){.dsc-shell .stream-session .stream-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}.stream-metrics>div:nth-child(odd){padding-left:0}.stream-metrics>div:nth-child(even){border:0;padding-right:0}}
 .dsc-shell .usage-page .usage-stat-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
 .dsc-shell .usage-page .daily-stack{margin-top:16px}
 .daily-stack header,.daily-stack footer{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-variant-numeric:tabular-nums}

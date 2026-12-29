@@ -93,6 +93,12 @@ pub struct SceneNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_width: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub centered: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knob_radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range_min: Option<f64>,
@@ -118,7 +124,18 @@ pub struct SceneNode {
 pub struct SceneSeries { pub label: String, pub color: String, pub values: Vec<f64> }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneScroll {
+    pub key: String, pub top: u32, pub height: u32, pub extent: u32, pub offset: u32,
+    pub min_offset: u32, pub max_offset: u32, pub node_start: usize, pub node_end: usize,
+    pub action_start: usize, pub action_end: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardScene {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<SceneScroll>,
     pub width: u32,
     pub height: u32,
     pub background: String,
@@ -345,6 +362,8 @@ pub struct TemperatureSample { pub age_seconds: f64, pub temperature_c: f64 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataSnapshot {
+    #[serde(default, skip_serializing_if="HashMap::is_empty")]
+    pub card_status: HashMap<String,String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub demo: Option<bool>,
     pub schema_version: u32,
@@ -359,6 +378,7 @@ impl Default for DataSnapshot {
     fn default() -> Self {
         Self {
             demo: None,
+            card_status: HashMap::new(),
             schema_version: 1,
             received_at: None,
             usage: UsageSummary::default(),
@@ -388,7 +408,45 @@ impl Default for SecondaryDisplaySettings {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScreenAppearance {
+    #[serde(default)] pub accent: String,
+    #[serde(default)] pub tint: String,
+    #[serde(default)] pub wallpaper: String,
+    #[serde(default="default_shade")] pub shade: u8,
+    #[serde(default="default_radius")] pub radius: u8,
+    #[serde(default="default_motion")] pub motion: String,
+}
+fn default_shade()->u8 {48}
+fn default_radius()->u8 {20}
+fn default_motion()->String {"fluid".into()}
+impl Default for ScreenAppearance {
+    fn default()->Self {Self {accent:String::new(), tint:String::new(), wallpaper:String::new(),
+        shade:default_shade(), radius:default_radius(), motion:default_motion()}}
+}
+impl ScreenAppearance {
+    pub fn valid(&self)->bool {
+        let color=|s:&str| s.is_empty() || s.len()==7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+        color(&self.accent) && color(&self.tint) && self.shade<=100 && matches!(self.radius,10|20|30)
+            && matches!(self.motion.as_str(),"fluid"|"quick"|"reduced")
+            && (self.wallpaper.is_empty() || self.wallpaper.len()==64 && self.wallpaper.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)))
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HomePlacement { pub cell: u8, pub size: String }
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GridLayout {
+    pub landscape: std::collections::BTreeMap<String,HomePlacement>,
+    pub portrait: std::collections::BTreeMap<String,HomePlacement>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceSettings {
+    #[serde(default)]
+    pub grid_layout: GridLayout,
+    #[serde(default)] pub appearance: ScreenAppearance,
     #[serde(default)]
     pub idle_clock: crate::display::IdleClockSettings,
     #[serde(default)]
@@ -418,6 +476,7 @@ pub struct DeviceSettings {
 impl Default for DeviceSettings {
     fn default() -> Self {
         Self {
+            appearance: Default::default(),
             idle_clock: crate::display::IdleClockSettings::default(),
             idle_policy: crate::display::IdlePolicy::default(),
             secondary_display: SecondaryDisplaySettings::default(),
@@ -430,6 +489,7 @@ impl Default for DeviceSettings {
             active_card_id: "clock".into(),
             card_order: vec![],
             card_spans: Default::default(),
+            grid_layout: Default::default(),
             quiet_notifications: false,
             carousel_enabled: false,
             carousel_seconds: 20,
@@ -541,6 +601,8 @@ pub struct Persisted {
     pub state: AppState,
     #[serde(default)]
     pub card_states: HashMap<String, Object>,
+    #[serde(default, skip_serializing_if="HashMap::is_empty")]
+    pub card_versions: HashMap<String, crate::card_versions::History>,
 }
 
 pub fn card_context(
@@ -553,6 +615,9 @@ pub fn card_context(
     let permissions = &card.manifest.permissions;
     let mut data = serde_json::to_value(DataSnapshot::default()).unwrap_or_else(|_| json!({}));
     data["demo"] = serde_json::json!(state.demo_mode);
+    if let Some(status) = state.data.card_status.get(&card.manifest.id) {
+        data["cardStatus"] = json!({(card.manifest.id.as_str()):status});
+    }
     let actual = serde_json::to_value(&state.data).unwrap_or_else(|_| json!({}));
     for (permission, key) in [
         ("ai.usage", "usage"),

@@ -411,13 +411,22 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
                   : '请先返回桌面屏的卡片主页'
             : null);
     final w = n['videoWidth'], h = n['videoHeight'];
+    final aw = n[system ? 'miracastActiveWidth' : 'activeWidth'];
+    final ah = n[system ? 'miracastActiveHeight' : 'activeHeight'];
+    final view = system ? null : switch (n['viewMode']) {
+      0 => '自动去黑边',
+      1 => '等比裁切',
+      2 => '拉伸铺满',
+      3 => '原始画面',
+      _ => null,
+    };
     final sourceFps = system ? n['miracastDisplayFps'] : fps;
     final kbps = local['targetKbps'];
     final same = local['activeHost'] == g.screen.host;
     final metrics = <String, String>{
       if (fresh) ...{
         if (w is int && h is int && w > 0 && h > 0 && w <= 4096 && h <= 4096)
-          '画面尺寸': '$w × $h',
+          '视频分辨率': '$w × $h',
         if (sourceFps is int && sourceFps >= 0 && sourceFps <= 120)
           '实际显示': '$sourceFps FPS',
         if (!system) '视频编码': castVideoSummary(n).split(' · ').first,
@@ -427,6 +436,11 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
             n['miracastSelectedFps'] is int &&
             n['miracastSelectedFps'] > 0)
           '协商帧率': "${n['miracastSelectedFps']} FPS",
+        if (aw is int && ah is int && aw > 0 && ah > 0 &&
+            w is int && h is int && aw <= w && ah <= h &&
+            w <= 4096 && h <= 4096 && (aw < w || ah < h))
+          '有效画面': '$aw × $ah',
+        if (view != null) '画面比例': view,
         if (system && n['miracastRepairs'] is int)
           '关键帧请求': "${n['miracastRepairs']} 次",
       },
@@ -519,7 +533,10 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
           : ready
           ? '可以投屏'
           : '屏幕暂不可用',
-      note: messageText,
+      note: messageText ??
+          (fresh && !remote && view != null
+              ? '按桌面屏滚轮可切换画面比例。'
+              : null),
       metrics: metrics,
     );
     final extra = <Widget>[
@@ -535,7 +552,7 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
             const SizedBox(height: 8),
             Text(
               nativeActive
-                  ? '从手机的系统投屏菜单断开，或按桌面屏滚轮退出。'
+                  ? '按桌面屏滚轮可调整画面比例或结束投屏。'
                   : '选择桌面屏后，在屏幕上点「允许」。画质由手机和屏幕协商。',
               style: theme.textTheme.bodyMedium,
             ),

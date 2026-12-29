@@ -26,7 +26,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost; font-src 'self' data:; object-src 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost blob: https:; connect-src ipc: http://ipc.localhost; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; frame-src 'none'"
     }
   },
   "bundle": {
@@ -57,8 +57,18 @@
     },
     "category": "Utilities",
     "shortDescription": "DSC 桌面屏管理与卡片工作台",
+    "linux": {
+      "deb": {
+        "depends": [
+          "adb", "python3", "python3-gi", "python3-gst-1.0",
+          "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-x", "gstreamer1.0-pipewire",
+          "x11-xserver-utils", "libx11-6", "libxrandr2", "libxtst6", "libpulse0", "pulseaudio-utils", "xdg-desktop-portal"
+        ]
+      }
+    },
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "13.0",
+      "entitlements": "Entitlements.plist"
     }
   }
 }

@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "id": "panel-health",
+  "name": "设备概况",
+  "version": "1.0.0",
+  "description": "查看桌面屏的负载、内存与温度。",
+  "icon": "layout",
+  "kind": "desktop.page",
+  "page": {
+    "id": "panel-health",
+    "name": "设备概况",
+    "description": "查看桌面屏的负载、内存与温度。",
+    "columns": 12,
+    "filter": {
+      "from": null,
+      "to": null,
+      "tools": [],
+      "providers": [],
+      "models": [],
+      "granularity": "day"
+    },
+    "widgets": [
+      {
+        "id": "unit-0-0",
+        "kind": "clock",
+        "title": "本地时间",
+        "layout": {
+          "x": 0,
+          "y": 0,
+          "w": 6,
+          "h": 3
+        },
+        "binding": {
+          "source": "clock"
+        },
+        "options": {
+          "showSeconds": false
+        }
+      },
+      {
+        "id": "unit-6-0",
+        "kind": "metric",
+        "title": "CPU 使用率",
+        "layout": {
+          "x": 6,
+          "y": 0,
+          "w": 6,
+          "h": 3
+        },
+        "binding": {
+          "source": "device",
+          "metric": "cpuPercent"
+        },
+        "options": {}
+      },
+      {
+        "id": "unit-0-3",
+        "kind": "metric",
+        "title": "已用内存",
+        "layout": {
+          "x": 0,
+          "y": 3,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "device",
+          "metric": "memoryUsedMb"
+        },
+        "options": {}
+      },
+      {
+        "id": "unit-4-3",
+        "kind": "metric",
+        "title": "总内存",
+        "layout": {
+          "x": 4,
+          "y": 3,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "device",
+          "metric": "memoryTotalMb"
+        },
+        "options": {}
+      },
+      {
+        "id": "unit-8-3",
+        "kind": "metric",
+        "title": "温度",
+        "layout": {
+          "x": 8,
+          "y": 3,
+          "w": 4,
+          "h": 3
+        },
+        "binding": {
+          "source": "device",
+          "metric": "temperatureC"
+        },
+        "options": {}
+      }
+    ]
+  }
+}

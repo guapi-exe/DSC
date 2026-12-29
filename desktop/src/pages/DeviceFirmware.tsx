@@ -165,6 +165,11 @@ export default function DeviceFirmware() {
     if((jobId && !job) || (job && !finishedJobs.has(job.state) && job.state!=='unknown'))return '已有设备更新任务。';
     return '';
   };
+  const installed=connected?(device?.installedVersion||app.device.runtimeVersion):null;
+  const signed=workspace?.cloud.status==='verified'&&(!beta||checkedBeta)?workspace.cloud.releases:[];
+  const selectedRelease=detail?signed.find(r=>r.archiveSha256===detail.id):undefined;
+  const [rollbackOnly,setRollbackOnly]=useState(false);
+  const versions=signed.filter(r=>!!r.rollback===rollbackOnly);
   const storageKnown = !!device && (device.available || !!device.storageKind || !!device.model);
   const temporary = device?.storageKind==='volatile' || (storageKnown && device?.persistent===false);
   const canActivate = job?.state==='ready' && !job.activationRequested && activationAttempt!==job.jobId && connected && job.targetDeviceId===app.device.id && job.targetAddress===app.device.address;
@@ -197,10 +202,15 @@ export default function DeviceFirmware() {
         {betaCode && <button type="button" disabled={busy} className="text-button" onClick={resetCode}>清除</button>}
       </div></div>}
       {workspace.cloud.warning && workspace.cloud.status!=='unconfigured' && (!beta || betaCode) && <p role="status" className="device-tool-note">{workspace.cloud.warning}</p>}
-      {workspace.source.url && workspace.cloud.status==='verified' && (!beta || checkedBeta) && (!workspace.cloud.releases.length?
-        <p className="device-tool-note">{official?'这台屏幕暂无已发布的'+channelName(official.channel)+'固件。':'当前目录暂无发布版本。'}</p>:
-        workspace.cloud.releases.map(r=><div key={r.id} className="device-tool-row"><div><strong>{r.version}</strong><small>{r.targetModel} · {modeNames[r.payloadMode]} · {sizes(r.archiveBytes)}</small></div>
-          {r.kind!=='device-runtime'||r.payloadMode!=='delta'||r.archiveBytes>8388608?<span className="tag">请使用离线安装包</span>:
+      {!!signed.length&&<div className="desk-tabs" role="group" aria-label="可用固件">
+        <button aria-pressed={!rollbackOnly} onClick={()=>setRollbackOnly(false)}>版本与更新日志</button>
+        <button aria-pressed={rollbackOnly} onClick={()=>setRollbackOnly(true)}>版本回退</button>
+      </div>}
+      {workspace.source.url && workspace.cloud.status==='verified' && (!beta || checkedBeta) && (!versions.length?
+        <p className="device-tool-note">{rollbackOnly&&signed.length?'未发布适用的回退包。更新失败时仍会执行设备端自动回退。':official?'这台屏幕暂无已发布的'+channelName(official.channel)+'固件。':'当前目录暂无发布版本。'}</p>:
+        versions.map(r=><div key={r.id} className="device-tool-row"><div><strong>{r.rollback?`回退到 ${r.version}`:r.version}</strong><small>{modeNames[r.payloadMode]} · {sizes(r.archiveBytes)}</small>
+          {r.releaseNotes&&<p className="device-tool-help" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.releaseNotes}</p>}</div>
+          {installed===r.version?<span className="tag">当前版本</span>:r.rollback&&(!installed||r.baseVersion!==installed)?<span className="tag">仅适用于 {r.baseVersion}</span>:r.kind!=='device-runtime'||r.payloadMode!=='delta'||r.archiveBytes>8388608?<span className="tag">请使用离线安装包</span>:
           <div className="device-tool-actions">{r.baseVersion&&<small>需要 {r.baseVersion}</small>}
           <button type="button" className="button" disabled={busy||!canCheck||!workspace.cloud.catalogueSha256} onClick={()=>void run(async()=>{
             setDownloading(r.id);
@@ -209,7 +219,7 @@ export default function DeviceFirmware() {
               await load(); setDetail(pkg);
             }catch(e){setCheckedBeta(false);await load().catch(()=>undefined);throw e;}
             finally{setDownloading(null);}
-          })}><Download size={15}/>{downloading===r.id?'下载并校验中…':'下载并验证'}</button></div>}</div>))}
+          })}><Download size={15}/>{downloading===r.id?'下载并校验中…':r.rollback?'检查回退包':'下载并验证'}</button></div>}</div>))}
     </section>
     <section className="device-tool-panel"><div className="device-tool-header"><div><h2>本机固件库</h2><p>从磁盘选择固件，核对型号、版本和清单后导入。</p></div><button className="button primary" disabled={busy} onClick={()=>{setArchive('');setManifest('');setVerification({phase:'idle'});setError('');setImporting(true);}}><FileUp size={15}/>导入固件包</button></div>
       {workspace.packages.length ? workspace.packages.map(p=><div className="device-tool-row" key={p.id}><div><strong>{p.version || p.archiveName}</strong><small>{summarize(p)}</small></div><div className="device-tool-actions"><button className="button" disabled={busy} onClick={()=>{setError('');setDetail(p);}}>查看详情</button><button className="text-button" disabled={busy} onClick={()=>void run(()=>exportPackage(p))}>导出</button></div></div>) : <p className="device-tool-note">本机固件库为空。</p>}</section></>}
@@ -263,7 +273,15 @@ export default function DeviceFirmware() {
       {dialogError}<div className="modal-actions"><button className="button" disabled={busy} onClick={()=>setImporting(false)}>取消</button>
         <button className="button primary" disabled={busy||!inspection} onClick={()=>void run(importPackage)}><Download size={15}/>导入本机库</button></div>
     </div></Modal>}
-    {detail && <Modal title={detail.version || detail.archiveName} subtitle={summarize(detail)} onClose={()=>{if(!busy)setDetail(null);}}><div className="form-body">
+    {detail && <Modal title={selectedRelease?.rollback?`回退至 ${detail.version}`:detail.version || detail.archiveName} subtitle={summarize(detail)} onClose={()=>{if(!busy)setDetail(null);}}><div className="form-body">
+      {selectedRelease?.releaseNotes&&<p className="device-tool-help" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{selectedRelease.releaseNotes}</p>}
+      {detail.installMode==='staged-runtime'&&<><strong>升级前检查</strong>
+        {eligibility?.id===detail.id&&<dl className="device-tool-data">
+          <div><dt>设备型号</dt><dd>{eligibility.caps.model||'未识别'}</dd></div>
+          <div><dt>版本变化</dt><dd>{eligibility.caps.installedVersion||'未知'} → {detail.version}</dd></div>
+          <div><dt>失败自动回退</dt><dd>{eligibility.caps.rollbackSupported?'支持':'不可用'}</dd></div>
+          <div><dt>文件校验</dt><dd>{detail.integrity==='verified'?'已通过':'未验证'}</dd></div>
+        </dl>}</>}
       <dl className="device-tool-data">{[['来源',detail.authenticity==='signed-catalog'?'签名目录':'本机导入'],['核心封装',detail.encryptedCore?'DSCENC01 · 设备端验签解密':'未识别加密核心'],['归档文件',detail.archiveName],['SHA-256',detail.id],['基础版本',detail.baseVersion||'—'],['解包大小',sizes(detail.unpackedBytes)],['文件数量',detail.fileCount],['导入时间',formatDate(detail.importedAt)],['可用方式',detail.installMode==='export-only'?'仅导出':'设备运行时更新包']].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {eligibility?.id===detail.id && eligibility.caps.requiredBytes!=null && <p className="device-tool-help">所需空间 {sizes(eligibility.caps.requiredBytes)} · 当前可用 {sizes(eligibility.caps.availableBytes)}</p>}
       {temporary && detail.installMode==='staged-runtime' && <p className="device-tool-note">当前为临时运行目录，断电后不保留更新。</p>}

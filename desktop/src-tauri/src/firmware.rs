@@ -107,6 +107,10 @@ impl Default for FirmwareSourceConfig {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FirmwareRelease {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub release_notes: Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub rollback: Option<bool>,
     pub id: String,
     pub version: String,
     pub target_model: String,
@@ -357,15 +361,28 @@ fn runtime_path(path: &str) -> bool {
     }
     true
 }
-fn sidecar(path: &Path) -> Result<PathBuf> {
+fn archive_parts(name: &str) -> Result<(&str, FirmwareKind)> {
+    if name.len() > 255 || name.contains(['/', '\\']) {
+        return Err(err("归档名称无效"));
+    }
+    for (suffix, kind) in [(".tar.gz", FirmwareKind::DeviceRuntime), (".img", FirmwareKind::SystemImage)] {
+        if let Some((stem, ext)) = name.split_at_checked(name.len().saturating_sub(suffix.len())) {
+            if !stem.is_empty() && ext.eq_ignore_ascii_case(suffix) {
+                return Ok((stem, kind));
+            }
+        }
+    }
+    Err(err("支持 .tar.gz 应用包或附有型号清单的 .img 镜像"))
+}
+fn sidecar(path: &Path, expected: Option<&FirmwareKind>) -> Result<PathBuf> {
     let name = path
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| err("固件文件名无效"))?;
-    let stem = name
-        .strip_suffix(".tar.gz")
-        .or_else(|| name.strip_suffix(".img"))
-        .ok_or_else(|| err("支持 .tar.gz 应用包或附有型号清单的 .img 镜像"))?;
+    let (stem, kind) = archive_parts(name)?;
+    if expected.is_some_and(|v| v != &kind) {
+        return Err(err("归档扩展名与清单包类型不一致"));
+    }
     Ok(path.with_file_name(format!("{stem}.manifest.json")))
 }
 fn validate_manifest(m: &FirmwareManifest) -> Result<(FirmwareKind, String, bool, u64)> {
@@ -736,12 +753,7 @@ fn inspect(
                 .map(String::from)
         })
         .ok_or_else(|| err("归档名称无效"))?;
-    if archive_name.len() > 255 || archive_name.contains(['/', '\\']) {
-        return Err(err("归档名称无效"));
-    }
-    if (kind == FirmwareKind::DeviceRuntime && !archive_name.ends_with(".tar.gz"))
-        || (kind == FirmwareKind::SystemImage && !archive_name.ends_with(".img"))
-    {
+    if archive_parts(&archive_name)?.1 != kind {
         return Err(err("归档扩展名与清单包类型不一致"));
     }
     Ok((
@@ -773,7 +785,7 @@ pub fn inspect_firmware_package(
     let sidecar = manifest
         .map(PathBuf::from)
         .map(Ok)
-        .unwrap_or_else(|| sidecar(archive))?;
+        .unwrap_or_else(|| sidecar(archive, None))?;
     inspect(archive, &sidecar, None).map(|result| result.0)
 }
 fn root_dir(root: &Path) -> PathBuf {
@@ -903,7 +915,7 @@ fn import_locked(
     let sidecar = manifest
         .map(PathBuf::from)
         .map(Ok)
-        .unwrap_or_else(|| sidecar(archive))?;
+        .unwrap_or_else(|| sidecar(archive, None))?;
     let declared: FirmwareManifest = read_json(&sidecar, MAX_MANIFEST)?;
     let (kind, _, _, _) = validate_manifest(&declared)?;
     let archive_limit = if kind == FirmwareKind::SystemImage {
@@ -1042,7 +1054,7 @@ pub fn export_firmware_package(
     if !destination.is_absolute() {
         return Err(err("导出路径必须为绝对路径"));
     }
-    let manifest = sidecar(destination)?;
+    let manifest = sidecar(destination, Some(&package.kind))?;
     if destination.exists() || manifest.exists() {
         return Err(err("导出目标已存在，请选择新文件名"));
     }
@@ -1248,7 +1260,9 @@ fn verify_catalog(
     }
     let mut ids = BTreeSet::new();
     for release in &catalog.releases {
-        if !identifier(&release.id)
+        if release.release_notes.as_ref().is_some_and(|x|x.len()>4096)
+            || (release.rollback==Some(true) && (release.payload_mode!="delta" || release.release_notes.as_deref().is_none_or(|s|s.trim().is_empty())))
+            || !identifier(&release.id)
             || !ids.insert(&release.id)
             || !version_id(&release.version)
             || release.target_model != MODEL
@@ -1501,6 +1515,22 @@ mod tests {
         )
         .unwrap();
         assert!(verified_archive(&root, &first.id).is_err());
+    }
+    #[test]
+    fn export_preserves_the_stem_and_rejects_conflicting_image_types() {
+        let _g = TEST_LOCK.lock().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("manager");
+        let (archive, _, _) = fixture(temp.path());
+        let pkg = import_firmware_package(&root, &archive, None).unwrap();
+        let wrong = temp.path().join("版本 A.IMG");
+        assert!(export_firmware_package(&root, &pkg.id, &wrong).is_err());
+        assert!(!wrong.exists());
+        assert!(!temp.path().join("版本 A.manifest.json").exists());
+        let good = temp.path().join("版本 A.TAR.Gz");
+        export_firmware_package(&root, &pkg.id, &good).unwrap();
+        assert!(temp.path().join("版本 A.manifest.json").is_file());
+        assert_eq!(inspect_firmware_package(&good, None).unwrap().id, pkg.id);
     }
     #[test]
     fn legacy_archive_filename_never_grants_model_version_or_installability() {

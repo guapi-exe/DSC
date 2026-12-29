@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "id": "github",
+  "name": "GitHub 动态",
+  "version": "1.2.2",
+  "description": "按时间查看公开动态和事件详情，关注仓库的星标、分支和待处理事项。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "Github",
+  "accent": "#91A6DA",
+  "entry": "card.lua",
+  "refreshMs": 60000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "storage.state"
+  ],
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "年度贡献",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "贡献热图",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "活动摘要",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "公开仓库",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField5",
+      "label": "关注者",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField6",
+      "label": "正在关注",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscAccent4",
+      "label": "公开仓库颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent5",
+      "label": "关注者颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent6",
+      "label": "正在关注颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscOrder",
+      "label": "指标顺序",
+      "type": "string",
+      "default": "4,5,6"
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
+}

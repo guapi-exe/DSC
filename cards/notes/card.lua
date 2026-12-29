@@ -97,10 +97,11 @@ local function rows(text,limit)
 end
 local function canvas(ctx)
  local small=ctx.surface=="preview" or (ctx.surface==nil and not ctx.focused)
- local sx,sy=ctx.width/(small and 548 or 1024),ctx.height/(small and 322 or ctx.noteDraft and ctx.height>ctx.width and 1360 or 768);local scale=math.min(sx,sy)
+ local wide=small and ctx.width>ctx.height*2.65
+ local sx,sy=ctx.width/(wide and 956 or small and 548 or 1024),ctx.height/(wide and 245 or small and 322 or ctx.noteDraft and ctx.height>ctx.width and 1360 or 768);local scale=math.min(sx,sy)
  local p=ctx.theme=="light" and light or dark
  local scene={width=ctx.width,height=ctx.height,background=small and p.panel or p.bg,nodes={},actions={}}
- local d={p=p,small=small,scene=scene};local focus
+ local d={p=p,small=small,scene=scene,wide=wide};local focus
  function d.node(n) n.x,n.y,n.width,n.height=n.x*sx,n.y*sy,n.width*sx,n.height*sy;for _,key in ipairs({"fontSize","radius","focusInset","strokeWidth"}) do if n[key] then n[key]=n[key]*scale end end;scene.nodes[#scene.nodes+1]=n end
  function d.box(id,x,y,w,h,c,r,m) d.node({id=id,type="rect",x=x,y=y,width=w,height=h,color=c,radius=r or 0,motion=m}) end
  function d.text(id,x,y,w,h,value,size,color,align) d.node({id=id,type="text",x=x,y=y,width=w,height=h,text=tostring(value or ""),fontSize=size,color=color or p.fg,align=align or "left"}) end
@@ -136,8 +137,58 @@ end
 local function progress(n) local done=0;for _,t in ipairs(n.tasks or {}) do if t.done then done=done+1 end end;return done,#(n.tasks or {}) end
 local tabs={{"all","全部"},{"pinned","置顶"},{"tasks","待办"},{"archive","归档"}}
 local per_group,task_rows,body_rows,line_width=5,5,8,25
+local function selected_group(list,state)
+ local group=math.max(1,math.min(state.listPage or 1,math.ceil(#list/per_group)))
+ for i,n in ipairs(list) do
+  if n.id==state.selected then return math.ceil(i/per_group),i end
+ end
+ return group,(group-1)*per_group+1
+end
 
+local function render_wide(d,list)
+ local n,p=list[1],d.p
+ d.text("preview-label",26,15,225,36,"桌面便签",21)
+ d.text("preview-count",735,17,192,32,#list.." 条",17,p.muted,"right")
+ if not n then
+  d.text("preview-empty",27,78,885,54,"暂无便签",32)
+  d.text("preview-help",27,144,880,38,"打开便签，轻点「新建」开始记录",20,p.muted)
+  return d.finish()
+ end
+ local done,total=progress(n)
+ local check=n.kind=="checklist"
+ d.box("preview-color",152,29,8,8,p[n.color] or p.muted,4)
+ d.text("preview-kind",170,18,420,30,n.pinned and "置顶" or check and "待办清单" or "文字便签",17,p.muted)
+ d.box("preview-rule",26,60,903,1,p.line)
+ if check then
+  local items={}
+  for _,t in ipairs(n.tasks or {}) do if not t.done then items[#items+1]=t end end
+  local a=rows(n.title,12)
+  for i=1,math.min(#a,2) do
+   d.text(i==1 and "preview-title" or "preview-title-more",26,77+(i-1)*37,345,36,i==2 and #a>2 and cut(a[i],11) or a[i],26)
+  end
+  d.text("preview-progress",27,158,338,32,done.." / "..total.." 已完成",18,p.muted)
+  if total>0 then d.node({type="progress",id="preview-completion",x=27,y=206,width=329,height=5,radius=2,value=done/total,background=p.line,color=p.green}) end
+  d.box("preview-divider",389,85,1,134,p.line)
+  if #items==0 then d.text("preview-done",418,119,504,53,total==0 and "暂无待办事项" or "全部待办已完成",24,p.muted) end
+  for i=1,math.min(3,#items) do
+   local y=84+(i-1)*49
+   d.check("preview-check-"..i,418,y+5,false)
+   d.text("preview-task-"..i,454,y,473,34,cut(items[i].text,21),21)
+  end
+ else
+  d.text("preview-title",26,72,697,43,cut(n.title,24),27)
+  d.text("preview-date",724,78,203,33,(n.updatedAt or ""):sub(1,10),17,p.muted,"right")
+  local lines=rows(n.body,40)
+  for i=1,math.min(3,#lines) do
+   local text=lines[i]
+   if i==3 and #lines>3 then text=text.."…" end
+   d.text("preview-line-"..i,27,119+(i-1)*34,901,32,text,21,p.muted)
+  end
+ end
+ return d.finish()
+end
 local function render_preview(d,ctx,list)
+ if d.wide then return render_wide(d,list) end
  local p=d.p
  local n=list[1]
  d.text("preview-label",26,19,290,32,"桌面便签",22)
@@ -383,22 +434,102 @@ local function editor(d,ctx,e)
  for _,a in ipairs(bottom) do key("kbd-"..a[1],x,top+step*3,a[3],step,a[2],a[1]=="enter");x=x+a[3] end
  return d.finish()
 end
+local function adaptive_note(ctx,list)
+ local q=DSC.canvas(ctx);local w,h,p=q.w,q.h,q.p
+ local n=list[1];local content,progressOn,counts=DSC.field(ctx,1),DSC.field(ctx,2),DSC.field(ctx,3)
+ q.head(nil,"桌面便签",q.caption(counts and #list.." 条" or ""))
+ if not n then
+  q.txt("preview-empty",20,h*.43,w-40,46,"暂无便签",29)
+  q.txt("preview-help",20,h*.43+50,w-40,30,"打开便签，轻点「新建」开始记录",17,p.sub)
+  return q.scene
+ end
+ local check=n.kind=="checklist";local done,total=progress(n)
+ local split=q.wide and content;local col=split and w*.4 or w
+ local tall=q.tall and h>=580
+ local bar=check and progressOn and total>0
+ local y=(not content and (h-55)*.4) or tall and (q.low and h*.23 or 78) or 57
+ local titleSize=tall and (q.low and 36 or 31) or 26
+ local titleStep=tall and math.ceil(titleSize*1.55) or 39
+ local title=rows(n.title,math.floor((col-46)/(titleSize+1)))
+ local count=math.min(#title,(h>=342 or (split and (not bar or h>=255))) and 2 or 1)
+ for i=1,count do
+  q.txt("preview-title"..i,20,y,col-40,titleStep-1,title[i]..(i==count and #title>i and "…" or ""),titleSize);y=y+titleStep
+ end
+ if bar then
+  q.txt("preview-progress",20,y,col-40,tall and 38 or 28,done.." / "..total.." 已完成",tall and 20 or 16,p.sub)
+  q.meter("preview-completion",20,y+(tall and 44 or 32),col-42,done/total,q.ink,tall and 8 or 5);y=y+(tall and 72 or 48)
+ end
+ local showDate=q.high or (not q.low and h>350)
+ if showDate and y<=h-(split and 52 or 40) then
+  local caption=(n.pinned and "置顶  ·  " or "")..(n.updatedAt or ""):sub(1,10)
+  q.txt("preview-date",20,(split or tall) and h-52 or h-40,col-40,tall and 32 or 26,caption,tall and 17 or 15,p.muted)
+ end
+ if content then
+  local x=20;local ww=w-40;local last=h-(showDate and (tall and 62 or 44) or 14)
+  if split then
+   q.box("preview-divider",col,59,1,h-82,p.line);x=col+24;ww=w-x-20;y=60;last=h-15
+  end
+  local size=tall and (q.low and 28 or q.high and 22 or 24) or q.low and 23 or q.high and 17 or 20
+  local step=tall and math.ceil(size*(check and 2.16 or 1.8)) or math.ceil(size*1.6)
+  local limit=q.low and (tall and 3 or 2) or tall and not check and 18 or 11
+  local room=math.min(limit,math.floor((last-y)/step));local lines={}
+  if check then
+   for _,t in ipairs(n.tasks or {}) do if not t.done then lines[#lines+1]=t.text end end
+   if #lines==0 then q.txt("preview-done",x,y,ww,32,total==0 and "暂无待办事项" or "全部待办已完成",18,p.sub);y=y+32 end
+  else lines=rows(n.body,math.floor(ww/size)) end
+  if not split and not bar and room>1 then q.rule(y+2);y=y+10;room=math.min(room,math.floor((last-y)/step)) end
+  for i=1,math.min(room,#lines) do
+   if check then
+    local side=tall and 23 or 18;local cy=y+math.floor((step-side)*.5)
+    q.box("preview-check-"..i,x,cy,side,side,p.sub,5)
+    q.box("preview-inner-"..i,x+2,cy+2,side-4,side-4,p.panel,3)
+   end
+   local gap=check and (tall and 38 or 29) or 0
+   q.txt("preview-line-"..i,x+gap,y,ww-gap,step,lines[i]..(i==room and #lines>room and "…" or ""),size,p.sub)
+   y=y+step
+  end
+  if not split and not q.low and #list>1 and last-y>=88 and #lines<=room then
+   local head=tall and 67 or 47
+   local pitch=tall and (q.high and 49 or 60) or 37
+   local count=math.min(#list-1,tall and (q.high and 7 or 3) or 5,math.floor((last-y-head)/pitch),math.floor((44-#q.scene.nodes)/2))
+   if count>0 then
+    if tall then pitch=math.min(66,math.floor((last-y-head)/count)) end
+    q.rule(y+9);q.txt("other-notes",x,y+(tall and 25 or 15),ww,tall and 33 or 28,"其他便签",tall and 19 or 16,p.muted);y=y+head
+    for i=1,count do
+     local v=list[i+1]
+     local side=tall and 23 or 19
+     local height=tall and pitch or 31
+     q.icon("other-mark-"..i,x,y+(height-side)/2,side,v.kind=="checklist" and "square-check" or "file-text",p.muted)
+     q.txt("other-title-"..i,x+side+11,y,ww-side-13,height,v.title,tall and 22 or 19,p.fg)
+     y=y+pitch
+    end
+   end
+  end
+ end
+ return q.scene
+end
 local function render(ctx)
  local d=canvas(ctx)
  local p,state=d.p,ctx.state or {}
  local section=state.section or "all"
  local list=ordered(ctx,d.small and "all" or section)
+ if d.small and state.selected then
+  for i,item in ipairs(list) do
+   if item.id==state.selected then table.insert(list,1,table.remove(list,i));break end
+  end
+ end
+ if d.small and DSC and DSC.adapt(ctx) then return adaptive_note(ctx,list) end
  if d.small then return render_preview(d,ctx,list) end
  local groups=math.max(1,math.ceil(#list/per_group))
- local group=math.max(1,math.min(state.listPage or 1,groups))
+ local density=DSC and DSC.density and DSC.density(ctx) or (ctx.settings or {}).dscDensity or "detailed"
+ local compact,detailed=density=="compact",density=="detailed"
+ local group,index=selected_group(list,state)
  local first=(group-1)*per_group+1
- local n=list[first]
- for i=first,math.min(#list,first+per_group-1) do
-  if list[i].id==state.selected then n=list[i] end
- end
+ local n=list[index]
 
  detail_back(d,ctx.theme,"back","home")
- d.text("title",133,15,400,40,"桌面便签",27)
+ d.text("title",133,15,174,40,"桌面便签",27)
+ if ctx.dscCaption and ctx.dscStatus~="ready" then d.text("card-status",312,23,215,26,ctx.dscCaption,16,p.muted) end
  if ctx.notes and ctx.notes.writable then
   d.button("edit-new",851,13,141,"新建",nil,#ctx.notes.notes<((ctx.notes.limits or {}).notes or 24))
  else d.text("storage",616,23,378,26,"便签服务只读或未就绪",16,p.muted,"right") end
@@ -411,10 +542,10 @@ local function render(ctx)
   if item then
    local y=164+(i-1)*76
    if n.id==item.id then d.box("selected-note",38,y,274,67,p.select,9,"selection") end
-   d.text("item-title-"..item.id,51,y+5,249,34,cut(item.title,11),22)
+   d.text("item-title-"..item.id,51,y+(compact and 16 or 5),249,34,cut(item.title,10),22)
    local done,total=progress(item)
    local meta=item.kind=="checklist" and done.." / "..total.." 已完成" or "文字便签"
-   d.text("item-meta-"..item.id,51,y+39,249,25,(item.pinned and "置顶 · " or "")..meta,16,p.muted)
+   if not compact then d.text("item-meta-"..item.id,51,y+39,249,25,(item.pinned and "置顶 · " or "")..meta,16,p.muted) end
    d.action("note-"..item.id,38,y,274,67,item.title)
   end
  end
@@ -428,8 +559,14 @@ local function render(ctx)
   local done,total=progress(n)
   local checklist=n.kind=="checklist"
   d.box("detail-color",350,134,10,10,p[n.color] or p.muted,5)
-  d.text("detail-kind",374,121,300,35,checklist and "待办清单" or "文字便签",18,p.muted)
-  d.text("detail-date",695,121,269,35,(n.updatedAt or ""):sub(1,10),18,p.muted,"right")
+  local kind=checklist and "待办清单" or "文字便签"
+  if detailed and checklist and total>0 then kind=kind.."  ·  "..(total-done).." 项未完成" end
+  d.text("detail-kind",374,121,300,35,(n.pinned and "置顶 · " or "")..kind,18,p.muted)
+  if not compact then
+   local stamp=(n.updatedAt or ""):sub(1,detailed and 16 or 10)
+   if stamp:sub(11,11)=="T" then stamp=stamp:sub(1,10).." "..stamp:sub(12) end
+   d.text("detail-date",695,121,269,35,stamp,18,p.muted,"right")
+  end
   local title=rows(n.title,19)
   d.text("detail-title",348,168,620,47,title[1],32)
   if title[2] then d.text("detail-title-wrap",348,208,620,47,cut(title[2],19),32) end
@@ -453,6 +590,10 @@ local function render(ctx)
     local line=lines[(page-1)*body_rows+i]
     if line then d.text("body-line-"..i,349,start+15+(i-1)*34,616,34,line,23) end
    end
+  end
+  if detailed and checklist and total>0 then
+   d.box("progress-track",350,start-3,614,4,p.line,2)
+   if done>0 then d.box("progress-value",350,start-3,614*done/total,4,p[n.color] or p.muted,2) end
   end
   if (checklist and total==0) or (not checklist and #lines==0) then d.text("empty-body",349,start+18,616,36,checklist and "暂无待办事项" or "暂无正文",21,p.muted) end
   d.box("action-rule",349,575,616,1,p.line)
@@ -552,11 +693,15 @@ local function on_event(ctx,event)
  elseif id=="list-prev" or id=="list-next" then
   local list=ordered(ctx,s.section or "all")
   local maximum=math.max(1,math.ceil(#list/per_group))
-  local page=math.max(1,math.min(s.listPage or 1,maximum))
+  local page=selected_group(list,s)
   s.listPage=math.max(1,math.min(maximum,page+(id=="list-next" and 1 or -1)))
   s.selected=nil;s.contentPage=1
  elseif id=="content-prev" or id=="content-next" then
-  s.contentPage=math.max(1,(s.contentPage or 1)+(id=="content-next" and 1 or -1))
+  local list=ordered(ctx,s.section or "all")
+  local _,index=selected_group(list,s);local n=list[index]
+  if not n then return nil end
+  local pages=math.ceil(n.kind=="checklist" and #(n.tasks or {})/task_rows or #rows(n.body,line_width)/body_rows)
+  s.contentPage=math.max(1,math.min(s.contentPage or 1,pages)+(id=="content-next" and 1 or -1))
  elseif id~="pin" and id~="archive" and id:sub(1,7)~="toggle-" then return nil end
  return s
 end
@@ -573,7 +718,9 @@ local function portrait(ctx,n,x,y)
     return 38-342*1.47,446-118*1.47,1.47
 end
 local view=portrait_page(render,portrait)
-return {render=function(ctx)
+local entry={render=function(ctx)
  if ctx.noteDraft and ctx.surface~="preview" then return editor(canvas(ctx),ctx,ctx.noteDraft) end
  return view(ctx)
 end,on_event=on_event}
+if DSC then return DSC.bind("notes",entry) end
+return entry

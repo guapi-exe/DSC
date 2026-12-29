@@ -1,3 +1,4 @@
+import { RollingValue } from '../RollingValue';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Archive,ArchiveRestore,Check,CheckSquare2,Edit3,FileText,Pin,Plus,RefreshCw,Search,Trash2,X} from 'lucide-react';
 import {command,desktopRuntime} from '../bridge';
@@ -76,7 +77,7 @@ export default function NotesPage(){
     <div className="notes-index-scroll">{list.map(n=><button className="notes-index-item" key={n.id} aria-pressed={note?.id===n.id} onClick={()=>guardNavigation(()=>{setDraft(null);setSelected(n.id);})}>
      <span className="notes-index-heading"><i data-color={n.color}/><strong>{n.title}</strong>{n.pinned&&<Pin size={12} aria-label="置顶"/>}</span>
      <span className="notes-excerpt">{n.kind==='checklist'?(n.tasks.find(t=>!t.done)?.text||(n.tasks.length?'待办已完成':'暂无待办')):(n.body||'暂无正文')}</span>
-     <span className="notes-index-meta">{n.kind==='checklist'?<><CheckSquare2 size={12}/>{n.tasks.filter(t=>t.done).length} / {n.tasks.length}</>:<><FileText size={12}/>文字</>}<time>{(n.updatedAt??'').slice(0,10)}</time></span>
+     <span className="notes-index-meta">{n.kind==='checklist'?<><CheckSquare2 size={12}/><RollingValue text={n.tasks.filter(t=>t.done).length}/> / <RollingValue text={n.tasks.length}/></>:<><FileText size={12}/>文字</>}<time>{(n.updatedAt??'').slice(0,10)}</time></span>
     </button>)}</div>
    </aside>
    <section className="notes-paper" aria-label="便签内容">

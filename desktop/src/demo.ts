@@ -1,3 +1,4 @@
+import { calendarDemo } from './calendarDemo';
 import { zoneFormat } from './zones';
 import type { AppState, CardManifest, CardScene, DeviceSettings, InstalledCard, SceneNode } from './types';
 import { version as appVersion } from '../package.json';
@@ -50,9 +51,17 @@ export const newManifest = (): CardManifest => ({
 
 const definitions: Array<[string, string, CardManifest['category'], string, string, string, CardManifest['permissions']]> = [
   ['clock', '时光', 'utility', 'clock', '#a9bcff', '让时间慢下来，享受眼前这一刻。', ['clock']],
+  ['github','GitHub 动态','utility','github','#91A6DA','查看公开活动与仓库统计。',['storage.state']],
+  ['servers','服务器与 NAS','utility','server','#80B8D1','查看多台主机的运行状态。',['storage.state']],
+  ['smart-home','智能家居','utility','house','#DCAD68','通过 Home Assistant 接入家庭设备。',['storage.state']],
+  ['smart-slot','动态卡片','utility','layers','#77BAA6','自动显示正在进行的活动。',['storage.state']],
+  ['calendar', '日历', 'utility', 'calendar-days', '#77BAA6', '查看公历和农历，标记重要日期。', ['clock','storage.state']],
   ['ai-usage', 'AI 用量', 'ai', 'chart-no-axes-combined', '#b59cff', 'Token、请求与费用，一目了然。', ['ai.usage']],
   ['system', '设备状态', 'utility', 'cpu', '#93b5dc', '关注 T113 的温度、内存与运行状态。', ['system.info']],
+  ['music', '音乐', 'audio', 'music', '#68BBA3', '播放 TF 卡或控制电脑音乐，显示同步歌词。', []],
   ['pc-monitor', '电脑性能', 'utility', 'monitor', '#93b5dc', '同屏查看处理器、显卡、温度、风扇、存储和网速。', ['system.info','storage.state']],
+  ['weather', '天气', 'utility', 'CloudSun', '#EDAB52', '查看逐小时天气趋势和月历。', ['storage.state']],
+  ['printers', '3D 打印机', 'utility', 'Printer', '#8EC5A7', '查看打印机画面、耗材与任务进度。', ['printer.local','storage.state']],
   ['notes', '随心便签', 'utility', 'sticky-note', '#e0d18c', '一句提醒，或今天最想记住的事。', ['storage.state']],
 ];
 
@@ -67,7 +76,7 @@ const emptyState = (): AppState => ({
   cards: definitions.map(([id, name, category, icon, accent, description, permissions]) => ({
     manifest: { schemaVersion: 1, id, name, category, icon, accent, description, permissions, author: 'DSC', version: '1.0.0', entry: 'card.lua', refreshMs: id === 'audio' ? 50 : 1000,
       settings: id === 'notes' ? [{ key: 'text', label: '便签内容', type: 'string', default: '给今天留一点空白。' }] : id === 'clock' ? [{ key: 'showSeconds', label: '显示秒数', type: 'boolean', default: false }] : [] },
-    enabled: id !== 'audio', builtin: true, settings: id === 'notes' ? { text: '给今天留一点空白。' } : {},
+    enabled: !['audio','github','servers','smart-home','smart-slot'].includes(id), builtin: true, settings: id === 'notes' ? { text: '给今天留一点空白。' } : {},
   })),
   data: { schemaVersion: 1, receivedAt: null,
     usage: { source: 'CC Switch', scope: '本地代理请求日志', collectedAt: null, sourceLastEventAt: null, freshness: 'unconfigured', period: 'today', timeZone: 'Asia/Shanghai', requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, costUsd: null, estimatedCost: false, models: [], daily: [], warnings: [] },
@@ -85,8 +94,20 @@ state.cards = state.cards.map(card => {
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
   if (saved && Array.isArray(saved.cards) && saved.settings) {
-    state.cards = saved.cards;
+    const bundled = state.cards;
+    const cards = (saved.cards as InstalledCard[]).filter(c => !c.builtin || !['audio', 'conversations', 'stocks', 'pocket'].includes(c.manifest.id));
+    for (const card of bundled) if (!cards.some(c => c.manifest.id === card.manifest.id)) cards.push(card);
+    const byId = new Map(cards.map(card => [card.manifest.id, card]));
+    if (!cards.some(card => card.enabled)) byId.get('clock')!.enabled = true;
+    state.cards = cards;
     state.settings = { ...state.settings, ...saved.settings, secondaryDisplay: { mode: 'wired', profile: 'balanced', fpsLimit: 60, ...saved.settings.secondaryDisplay }, idleClock: { ...defaultIdleClock, ...saved.settings.idleClock }, idlePolicy: { ...defaultIdlePolicy, ...saved.settings.idlePolicy } };
+    const settings = state.settings;
+    const savedOrder = Array.isArray(saved.settings.cardOrder) ? settings.cardOrder : [];
+    settings.cardOrder = [...new Set([...savedOrder, ...byId.keys()])].filter(id => byId.has(id));
+    if (!byId.get(settings.activeCardId)?.enabled) settings.activeCardId = settings.cardOrder.find(id => byId.get(id)?.enabled)!;
+    for (const layout of [settings.cardSpans, settings.gridLayout?.landscape, settings.gridLayout?.portrait]) {
+      if (layout) for (const id of Object.keys(layout)) if (!byId.has(id)) delete layout[id];
+    }
     state.integrations = { ...state.integrations, ...saved.integrations };
   }
 } catch { /* A malformed old demo session must not prevent startup. */ }
@@ -140,6 +161,13 @@ export function demoScene(card: InstalledCard, width: number, height: number, se
       conversations: ['还没有同步的会话', '会话摘要会在下一次数据同步后显示'],
       stocks: ['行情数据尚未配置', '设置数据来源与自选列表后刷新'],
       audio: ['等待音频输入', '启用设备音频输入后显示实时频谱'],
+      music: ['音乐', '打开曲库或连接电脑'],
+      github: ['尚未配置 GitHub', '在卡片服务中绑定 GitHub 账号'],
+      servers: ['尚未配置服务器', '在卡片服务中添加主机'],
+      'smart-home': ['尚未配置智能家居', '在卡片服务中连接 Home Assistant'],
+      'smart-slot': ['暂无活动', '有正在进行的任务时将在这里显示'],
+      weather: ['尚未选择城市', '连接设备后选择城市'],
+      printers: ['尚未连接打印机', '在打印机页面添加设备'],
       'pc-monitor': ['等待电脑连接', '连接后显示电脑负载和网速'],
       system: ['等待设备连接', '连接后查看屏幕运行状态'],
     };
@@ -151,6 +179,13 @@ export function demoScene(card: InstalledCard, width: number, height: number, se
   return { width, height, background: light ? '#eef1f6' : '#10151f', nodes: nodes.map(n => ({ ...n, x: n.x * scale, y: n.y * (height / 480), width: n.width === undefined ? undefined : n.width * scale, height: n.height === undefined ? undefined : n.height * (height / 480), fontSize: n.fontSize === undefined ? undefined : n.fontSize * Math.min(scale, height / 480) })) };
 }
 
+// Keep a draft's base revision small even when the card contains multiple Lua files.
+async function demoRevision(card:InstalledCard){
+  const data=JSON.stringify([card.manifest,card.source,card.modules]);
+  if(!globalThis.crypto?.subtle)return data;
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
+  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+}
 export async function demoInvoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const find = () => {
     const card = state.cards.find(c => c.manifest.id === args.id);
@@ -190,13 +225,15 @@ export async function demoInvoke<T>(command: string, args: Record<string, unknow
       result = persist(); break;
     }
     case 'save_card_settings': find().settings = args.settings as Record<string, unknown>; result = persist(); break;
-    case 'get_card_source': result = { manifest: find().manifest, source: find().source || customTemplate }; break;
+    case 'get_card_source': result = { revision: await demoRevision(find()), manifest: find().manifest, source: find().source || customTemplate, modules: find().modules || {} }; break;
     case 'save_custom_card': {
       const manifest = args.manifest as CardManifest;
       const existing = state.cards.find(c => c.manifest.id === manifest.id);
+      if(args.expectedRevision&&args.expectedRevision!==(existing?await demoRevision(existing):'absent'))throw Error('卡片已修改，请重新打开。');
+      if(!existing&&state.cards.length>=64)throw Error('最多安装 64 张卡片。');
       if (existing?.builtin) throw new Error('内置卡片不能覆盖，请修改卡片 ID 后另存为自定义卡片。');
-      if (existing) { existing.manifest = manifest; existing.source = String(args.source); }
-      else { state.cards.push({ manifest, source: String(args.source), settings: {}, builtin: false, enabled: true }); state.settings.cardOrder.push(manifest.id); }
+      if (existing) { existing.manifest = manifest; existing.source = String(args.source); existing.modules = args.modules as Record<string,string> | undefined; }
+      else { state.cards.push({ manifest, source: String(args.source), modules: args.modules as Record<string,string> | undefined, settings: {}, builtin: false, enabled: true }); state.settings.cardOrder.push(manifest.id); }
       result = persist(); break;
     }
     case 'remove_custom_card': {
@@ -204,14 +241,43 @@ export async function demoInvoke<T>(command: string, args: Record<string, unknow
       if (find().enabled && state.cards.filter(item => item.enabled).length <= 1) throw new Error('至少需要保留一张启用的卡片。');
       state.cards = state.cards.filter(c => c.manifest.id !== args.id);
       state.settings.cardOrder = state.settings.cardOrder.filter(id => id !== args.id);
-      if (state.settings.activeCardId === args.id) state.settings.activeCardId = state.cards[0]?.manifest.id || '';
+      const removed=String(args.id);
+      if(state.settings.cardSpans)delete state.settings.cardSpans[removed];
+      for(const grid of Object.values(state.settings.gridLayout??{}))if(grid)delete grid[removed];
+      if (state.settings.activeCardId === args.id) state.settings.activeCardId = state.cards.find(c=>c.enabled)?.manifest.id || '';
       result = persist(); break;
+    }
+    case 'card_wallpaper': {
+      const key=STORAGE_KEY+':card-wallpaper:'+find().manifest.id+':';
+      if(typeof args.jpeg==='string'){
+        const digest=await crypto.subtle.digest('SHA-256',Uint8Array.from(atob(args.jpeg),ch=>ch.charCodeAt(0)));
+        const id=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+        localStorage.setItem(key+id,args.jpeg);
+        result={id};
+      }else{
+        const id=String(args.digest??'');result={id,jpeg:localStorage.getItem(key+id)??undefined};
+      }
+      break;
     }
     case 'render_card_preview': {
       if (args.source) throw new Error('浏览器演示不执行 Lua。请运行 Tauri 桌面应用以预览编辑后的代码。');
-      result = demoScene(find(), Number(args.width) || 480, Number(args.height) || 480, { ...state.settings, theme: args.theme === 'light' || args.theme === 'dark' ? args.theme : state.settings.theme }); break;
+      const saved=find();
+      const card=args.draftSettings?{...saved,settings:args.draftSettings as Record<string,unknown>}:saved;
+      if(card.source?.startsWith('-- DSC-STUDIO:1 ')&&card.modules){
+        const {decode}=await import('./studio/compiler');const {draw}=await import('./studio/render');const {example}=await import('./studio/example');
+        const doc=decode({manifest:card.manifest,source:card.source,modules:card.modules});
+        result=draw(doc,args.surface==='preview'?'preview':'detail',example(state.data),(args.theme??state.settings.theme)==='light',state.settings.timeZone,{},new Date(),{w:Number(args.width)||548,h:Number(args.height)||322});break;
+      }
+      if (args.id==='calendar') {
+        const theme=args.theme==='light'||args.theme==='dark'?args.theme:state.settings.theme;
+        result=calendarDemo(card,{...state.settings,theme},Number(args.width)||1024,Number(args.height)||768,args.surface==='preview');
+        break;
+      }
+      result = demoScene(card, Number(args.width) || 480, Number(args.height) || 480, { ...state.settings, theme: args.theme === 'light' || args.theme === 'dark' ? args.theme : state.settings.theme }); break;
     }
-    case 'dispatch_card_event': throw new Error('浏览器演示不执行 Lua 事件。请在桌面应用中测试滚轮和按键。');
+    case 'dispatch_card_event':
+      if (args.id==='calendar') { result=calendarDemo(find(),state.settings,1024,768,false,(args.event as {id?:string})?.id); break; }
+      throw new Error('浏览器演示不执行 Lua 事件。请在桌面应用中测试滚轮和按键。');
     case 'refresh_data': throw new Error('当前为浏览器演示模式，无法读取本机 CC Switch 数据或请求真实行情。请使用 Tauri 桌面应用。');
     case 'connect_device': throw new Error('当前为浏览器演示模式。请启动 Tauri 桌面应用后通过局域网连接 T113。');
     case 'sync_device': throw new Error('尚未连接设备。浏览器演示中不能向设备同步。');

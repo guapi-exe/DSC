@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "smart-home",
+  "name": "智能家居",
+  "version": "1.2.2",
+  "description": "查看传感器趋势，控制 Home Assistant 中选定的灯、开关和风扇。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "House",
+  "accent": "#DCAD68",
+  "entry": "card.lua",
+  "refreshMs": 10000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "storage.state"
+  ],
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "房间名称",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "设备类型与亮度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "传感器趋势",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscChart",
+      "label": "趋势图类型",
+      "type": "select",
+      "options": [
+        "auto",
+        "line",
+        "area"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
+}

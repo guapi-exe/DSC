@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "notes",
   "name": "桌面便签",
-  "version": "2.0.0",
+  "version": "2.2.2",
   "description": "离线便签、待办清单、置顶与归档。",
   "author": "DSC",
   "category": "utility",
@@ -30,6 +30,93 @@
       "label": "内容",
       "type": "string",
       "default": "保持好奇。\n把想法变成可以触摸的东西。"
+    },
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "默认详情页",
+      "type": "select",
+      "options": [
+        "last",
+        "all",
+        "pinned",
+        "tasks",
+        "archive"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "便签内容",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "完成进度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "便签数量",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
     }
   ]
 }

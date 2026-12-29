@@ -1,6 +1,8 @@
 //! DSC data-only extension registry, shared safely by GUI and explicit MCP processes.
 mod preview;
 mod schema;
+mod sidebar;
+pub use sidebar::{Sidebar, sidebar_schema, set_sidebar, workspace_stamp};
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -39,6 +41,8 @@ pub enum Origin {
 pub struct DeviceCard {
     pub manifest: CardManifest,
     pub source: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub modules: crate::card_modules::Modules,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -51,6 +55,8 @@ pub struct ExtensionPackage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     pub kind: ExtensionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<Sidebar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<dashboard::Board>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,6 +179,7 @@ pub fn capabilities() -> ExtensionCapabilities {
             "设备状态",
             "只读已有设备状态，未连接时不伪造值",
         ),
+        ("desktop.sidebar", "侧栏入口", "在内置栏目后添加页面及快捷入口，可热更新和回滚"),
         ("desktop.audio", "音频电平", "只读设备电平/频谱，不录制音频"),
         ("desktop.clock", "时钟", "按用户时区显示时间"),
         ("desktop.text", "文字", "普通文本，不解析 HTML"),
@@ -251,6 +258,12 @@ fn structural_validation(extension: &ExtensionPackage) -> ExtensionValidation {
     }) {
         errors.push("图标必须为简单名称，不能包含 URL、路径或标记".into());
     }
+    if let Some(sidebar) = &extension.sidebar {
+        required.push("desktop.sidebar".into());
+        if extension.kind != ExtensionKind::DesktopPage || !sidebar.valid() {
+            errors.push("侧栏只适用于桌面页面，请检查名称、位置、图标及快捷入口".into());
+        }
+    }
     match extension.kind {
         ExtensionKind::DesktopPage => {
             required.push("desktop.page".into());
@@ -282,7 +295,7 @@ fn structural_validation(extension: &ExtensionPackage) -> ExtensionValidation {
                     if let Err(e) = store::validate_manifest(&card.manifest) {
                         errors.push(e);
                     }
-                    if let Err(e) = store::validate_source(&card.source) {
+                    if let Err(e) = crate::card_modules::bundle(&card.source, &card.modules) {
                         errors.push(e);
                     }
                     if store::BUILTINS.contains(&card.manifest.id.as_str()) {
@@ -311,10 +324,16 @@ fn structural_validation(extension: &ExtensionPackage) -> ExtensionValidation {
 pub fn validate_extension(extension: &ExtensionPackage) -> ExtensionValidation {
     let mut result = structural_validation(extension);
     if result.ok && extension.kind == ExtensionKind::DeviceCard {
-        if let Err(e) = preview::card_scene(extension.card.as_ref().unwrap(), "dark", 640, 480) {
-            result.errors.push(e);
-            result.ok = false;
+        let card = extension.card.as_ref().unwrap();
+        let check = |surface| preview::card_scene(card, "dark", 640, 480, surface);
+        if card.manifest.surfaces.is_empty() {
+            if let Err(e) = check(None) { result.errors.push(e); }
+        } else {
+            for surface in &card.manifest.surfaces {
+                if let Err(e) = check(Some(surface)) { result.errors.push(format!("{surface}: {e}")); }
+            }
         }
+        result.ok = result.errors.is_empty();
     }
     result
 }
@@ -324,6 +343,20 @@ pub fn preview_extension(
     width: Option<u32>,
     height: Option<u32>,
 ) -> Result<ExtensionPreview> {
+    preview_surface(extension, theme, width, height, None)
+}
+pub fn preview_surface(
+    extension: &ExtensionPackage,
+    theme: Option<&str>,
+    width: Option<u32>,
+    height: Option<u32>,
+    surface: Option<&str>,
+) -> Result<ExtensionPreview> {
+    if let Some(s) = surface {
+        if extension.kind != ExtensionKind::DeviceCard || !matches!(s, "preview" | "detail") {
+            return Err("仅设备卡片可以指定 preview 或 detail".into());
+        }
+    }
     let theme = theme.unwrap_or("light");
     let width = width.unwrap_or(960);
     let height = height.unwrap_or(640);
@@ -353,7 +386,7 @@ pub fn preview_extension(
             result.page = Some(page.clone());
         }
         ExtensionKind::DeviceCard => {
-            match preview::card_scene(extension.card.as_ref().unwrap(), theme, width, height) {
+            match preview::card_scene(extension.card.as_ref().unwrap(), theme, width, height, surface) {
                 Ok(scene) => {
                     result.svg = Some(preview::scene_svg(&scene));
                     result.scene = Some(scene);

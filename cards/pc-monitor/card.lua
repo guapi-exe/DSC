@@ -166,9 +166,24 @@ end
 local function line(d,t,id,x,y,w,h,stroke,area)
     if #t.series<2 then return end
     local top=ceiling(t)
-    local ys={};for i,n in ipairs(t.series) do ys[i]=100*n/top end
-    d.node({id=id,type="sparkline",x=x,y=y,width=w,height=h,values=ys,xValues=t.xs,
-        rangeMin=0,rangeMax=100,color=t.color,strokeWidth=stroke,background=area and t.color or nil})
+    -- Split real time gaps, keeping all segments on the same time axis. Keep the
+    -- last segment id stable for animation; limit preview nodes for the grid.
+    local first,segments=#t.series,0
+    while first>0 and segments<(d.small and 3 or 15) do
+        local last=first
+        while first>1 and (not t.xs or (t.xs[first]-t.xs[first-1])*t.ms<=3000.01) do first=first-1 end
+        if last>first then
+            local ys,xs={},t.xs and {} or nil
+            for i=first,last do
+                ys[#ys+1]=100*t.series[i]/top
+                if xs then xs[#xs+1]=t.xs[i] end
+            end
+            d.node({id=segments==0 and id or id.."-part-"..segments,type="sparkline",x=x,y=y,width=w,height=h,values=ys,xValues=xs,
+                rangeMin=0,rangeMax=100,color=t.color,strokeWidth=stroke,background=area and t.color or nil})
+            segments=segments+1
+        end
+        first=first-1
+    end
 end
 local function meter(d,id,x,y,w,r,progress,color)
     d.node({id=id,type="progress",x=x,y=y,width=w,height=r,radius=r/2,value=math.min(1,math.max(0,progress)),color=color,background=d.p.line})
@@ -249,7 +264,12 @@ local function processor(d,t,s,z,settings,left,y,h,tall,hasGPU)
     d.box(k.."-panel",left,y,486,h,p.panel,21)
     heading(d,k,x,y+(tall and 26 or 15),mem and "memory-stick" or k,t[2],t.color,tall)
     local model=z[k.."Name"]
-    if settings.showModels~=false and type(model)=="string" and model~="" then
+    if d.detailed and settings.showModels~=false and type(model)=="string" and model~="" then
+        local used=0
+        for i,c in utf8.codes(model) do
+            used=used+(c<128 and 1 or 2)
+            if used>32 then model=model:sub(1,i-1).."…";break end
+        end
         d.text(k.."-model",x+122,y+(tall and 32 or 20),322,34,model,#model>25 and 15 or tall and 20 or 17,p.muted,"right")
     end
     local large=y+(tall and 91 or 50)
@@ -258,10 +278,10 @@ local function processor(d,t,s,z,settings,left,y,h,tall,hasGPU)
     local temp=k=="cpu" and number(z.cpuTempC) or k=="gpu" and number(s.gpuTempC)
     local degrees=temp and string.format("%.0f°C",temp) or "—"
     local average,peak=percent(t.mean),percent(t.peak)
-    if stats and temp then
+    if (stats or d.compact) and temp then
         d.icon(k.."-thermo",x+311,large+23,32,"thermometer",p.muted)
         d.text(k.."-temp",x+326,large+11,118,59,degrees,34,p.fg,"right")
-    elseif not stats then
+    elseif not stats and not d.compact then
         for i,v in ipairs({average,peak}) do
             local id=k..(i==1 and "-mean" or "-peak")
             local xx=x+196+(i-1)*132
@@ -270,13 +290,14 @@ local function processor(d,t,s,z,settings,left,y,h,tall,hasGPU)
         end
     end
     local top=y+(tall and 206 or 137)
-    local bottom=y+h-(tall and 137 or 90)
+    local bottom=y+h-(d.compact and not mem and 30 or tall and 137 or 90)
     for i=0,2 do d.box(k.."-rule-"..i,x,top+(bottom-top)*i/2,444,1,p.grid) end
     if #t.series>=2 then
         line(d,t,"plot-"..k,x+1,top,442,bottom-top,tall and 4 or 3,true)
     else
         d.text(k.."-waiting",x,(top+bottom)/2-16,444,36,t.value=="—" and "暂无数据" or "正在采样",19,p.muted,"center")
     end
+    if d.compact and not mem then return end
     local rows={}
     local function add(id,label,v)
         rows[#rows+1]={k..id,label,v or "—"}
@@ -373,7 +394,7 @@ local function storage(d,rows,x,y,w,h,tall)
         d.text(id.."-name",x+21,yy,66,40,row[2],size,p.muted)
         d.text(id.."-ratio",x+(tall and 92 or 80),yy,90,40,percent(100*row[5]),size)
         d.text(id.."-capacity",x+w-291,yy,270,40,row[3],size,p.fg,"right")
-        meter(d,id.."-bar",x+21,yy+(tall and 46 or 31),w-42,tall and 9 or 6,row[5],p[row[4]])
+        meter(d,id.."-bar",x+21,yy+(tall and 46 or 31),w-42,tall and 9 or 6,row[5],d.storageInk and d.storageInk[id] or p[row[4]])
     end
 end
 local function network(d,t,x,y,h,tall)
@@ -387,15 +408,64 @@ local function network(d,t,x,y,h,tall)
 end
 local function render(ctx)
     local d=canvas(ctx);local p=d.p;local settings=ctx.settings or {}
+    local density=DSC and DSC.density and DSC.density(ctx) or (ctx.settings or {}).dscDensity or "detailed"
+    d.compact,d.detailed=density=="compact",density=="detailed"
     local s=ctx.computer or {};local z=s.sensors or {}
     local online=number(s.memoryTotalMiB) or number(s.cpuPercent) or number(s.gpuPercent) or number(s.rxBps) or number(s.txBps)
     local status=online and (ctx.computerLocal and "本机" or "已连接") or "等待电脑连接"
     local items=metrics(s,p)
+    local fields={cpu=4,gpu=1,memory=2,rx=3,tx=3}
+    if not d.small and DSC and DSC.metricInk then
+        for _,m in ipairs(items) do
+            local field=fields[m[1]]
+            m.color=DSC.metricInk(ctx,field) or (field==4 and DSC.ink(ctx,m.color)) or m.color
+        end
+        d.storageInk={ram=DSC.metricInk(ctx,2),vram=DSC.metricInk(ctx,1)}
+    end
+    if d.small and DSC then
+        local out={};local first=(settings.dscStart=="network" and "rx" or settings.dscStart)
+        local order=DSC.order(ctx,{4,1,2,3})
+        local custom=order[1]~=4 or order[2]~=1 or order[3]~=2
+        local groups={{},{},{},{}}
+        if custom then first=nil end
+        if first=="rx" and not number(s.rxBps) then first=number(s.txBps) and "tx" or "cpu" end
+        for _,m in ipairs(items) do
+            local k=m[1];local field=fields[k];local net=m.format==rate
+            if online and DSC.field(ctx,field) then
+                local n=m.value;local unit=""
+                if net then
+                    local a=n:find(" ",1,true);if a then n,unit=n:sub(1,a-1),n:sub(a+1) end
+                elseif n~="—" then n,unit=n:sub(1,-2),"%" end
+                local item={field=field,key=k,title=m[2],value=n,unit=unit,ink=m.color,series=m.series,xs=m.xs,hi=ceiling(m),
+                    peakLabel=m.peak and m.format(m.peak),
+                    gap=m.ms and 3000.01/m.ms,label=m.ms and string.format("近 %.0f 秒",m.ms/1000) or "近期",ratio=not net and tonumber(n) and tonumber(n)/100}
+                table.insert(groups[field],item)
+            end
+        end
+        for _,field in ipairs(order) do
+            for _,item in ipairs(groups[field]) do table.insert(out,item.key==first and 1 or #out+1,item) end
+        end
+        local tight=ctx.width<ctx.height*2.65 and ctx.width>ctx.height*1.34
+        local rateLine
+        if not custom and out[1] and out[1].value=="—" then
+            for i=2,#out do
+                if out[i].value~="—" then table.insert(out,1,table.remove(out,i));break end
+            end
+        end
+        local primary=out[1] and out[1].key
+        if tight and order[4]==3 and DSC.field(ctx,3) and primary~="rx" and primary~="tx" and online then
+            for i=#out,1,-1 do if out[i].key=="rx" or out[i].key=="tx" then table.remove(out,i) end end
+            if settings.dscDensity~="compact" then rateLine={rate(s.rxBps),rate(s.txBps)} end
+        end
+        local temp=settings.dscDensity~="compact" and DSC.field(ctx,5) and online and number(z.cpuTempC) and string.format("CPU 温度  %.0f°C",z.cpuTempC)
+        local extra=online and DSC.field(ctx,2) and capacity(s.memoryUsedMiB,s.memoryTotalMiB)
+        return DSC.dashboard(ctx,"monitor","电脑性能",status,out,temp,extra,rateLine,online)
+    end
     if d.small then return preview(d,items,s,status,online) end
     local list={};for _,item in ipairs(items) do list[item[1]]=item end
     local tall=ctx.height>ctx.width
     d.header("电脑性能")
-    d.text("pc-status",798,17,196,36,status,20,online and p.green or p.muted,"right")
+    d.text("pc-status",online and 901 or 798,17,online and 93 or 196,36,status,20,online and ctx.dscStatus=="ready" and p.green or p.muted,"right")
     if not online then
         local mid=tall and 652 or 352
         d.icon("offline-icon",480,mid-92,64,"monitor",p.muted)
@@ -404,10 +474,13 @@ local function render(ctx)
         return d.finish()
     end
     local start=(s.sampleAgeMs or {})[1]
-    d.text("window",610,19,248,32,number(start) and start>=1000 and string.format("近 %.0f 秒",start/1000) or "实时",18,p.muted,"right")
+    local window=number(start) and start>=1000 and string.format("近 %.0f 秒",start/1000) or "实时"
+    if d.detailed and #(s.sampleAgeMs or {})>1 then window=window.."  ·  "..#s.sampleAgeMs.." 个样本" end
+    d.text("window",556,19,302,32,window,18,p.muted,"right")
     d.box("status-rule",876,23,1,23,p.line)
-    d.box("online",896,28,12,12,p.green,6)
-    local groups=sensors(z,settings)
+    if not ctx.dscStatus or ctx.dscStatus=="ready" then d.box("online",896,28,12,12,p.green,6) end
+    local groups=d.compact and {} or sensors(z,settings)
+    if not d.detailed then groups[2]=nil end
     local rows=capacities(s,z,settings,list.gpu)
     local gap=tall and 18 or 12
     local netY=tall and 1110 or 662
@@ -425,4 +498,6 @@ local function render(ctx)
     network(d,list.tx,539,netY,nh,tall)
     return d.finish()
 end
-return {render=render}
+local entry={render=render}
+if DSC then return DSC.bind("pc-monitor",entry) end
+return entry

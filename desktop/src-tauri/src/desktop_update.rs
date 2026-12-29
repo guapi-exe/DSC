@@ -281,7 +281,8 @@ pub async fn install_desktop_update(app: AppHandle, version: String) -> Result<(
         m.status.error = None;
     });
     let result = (|| {
-        let bytes = store::read_bounded(&s.path, s.package.size as usize)?;
+        let file = store::open_regular(&s.path).map_err(|_| "无法读取更新文件")?;
+        let bytes = store::read_bounded_file(&file, s.package.size as usize)?;
         match verify(&app, &s, &bytes)? {
             Some(update) => {
                 modify(&app, |m| m.status.phase = "installing");
@@ -291,7 +292,13 @@ pub async fn install_desktop_update(app: AppHandle, version: String) -> Result<(
                 app.request_restart();
                 Ok(())
             }
-            None => open(s.path.parent().ok_or("无法获取下载目录")?.as_os_str()),
+            None => {
+                #[cfg(target_os = "linux")]
+                if s.package.file.ends_with(".AppImage") {
+                    enable_manual_appimage(&s.path, &file, &bytes)?;
+                }
+                open(s.path.parent().ok_or("无法获取下载目录")?.as_os_str())
+            }
         }
     })();
     modify(&app, |m| {
@@ -303,6 +310,59 @@ pub async fn install_desktop_update(app: AppHandle, version: String) -> Result<(
     });
     result
 }
+// Unattended downloads remain private, non-executable files. Only on the
+// user's explicit manual update action, after verification, enable owner
+// execution on that exact file descriptor, never on an alias or replacement.
+#[cfg(target_os = "linux")]
+fn enable_manual_appimage(
+    path: &std::path::Path,
+    file: &std::fs::File,
+    bytes: &[u8],
+) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let meta = file.metadata().map_err(|_| "无法读取更新文件属性")?;
+    let entry = std::fs::symlink_metadata(path).map_err(|_| "无法确认更新文件路径")?;
+    if !bytes.starts_with(b"\x7fELF")
+        || !entry.is_file()
+        || meta.nlink() != 1
+        || (entry.dev(), entry.ino()) != (meta.dev(), meta.ino())
+    {
+        return Err("AppImage 文件类型或路径已变化，请重新下载".into());
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(
+        (meta.mode() & 0o600) | 0o100,
+    ))
+    .map_err(|_| "无法设置 AppImage 执行权限".into())
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn manual_appimage_enables_only_the_verified_private_file() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("DSC 更新.AppImage");
+    let link = temp.path().join("alias");
+    let bytes = b"\x7fELF synthetic test fixture";
+    store::atomic_bytes(&path, bytes).unwrap();
+    let file = store::open_regular(&path).unwrap();
+    let mode = || file.metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode() & 0o111, 0);
+    assert!(enable_manual_appimage(&path, &file, b"invalid").is_err());
+    symlink(&path, &link).unwrap();
+    assert!(enable_manual_appimage(&link, &file, bytes).is_err());
+    std::fs::remove_file(&link).unwrap();
+    std::fs::hard_link(&path, &link).unwrap();
+    assert!(enable_manual_appimage(&path, &file, bytes).is_err());
+    std::fs::remove_file(&link).unwrap();
+    assert_eq!(mode() & 0o111, 0);
+    enable_manual_appimage(&path, &file, bytes).unwrap();
+    assert_eq!(mode() & 0o177, 0o100);
+    store::atomic_bytes(&path, b"different file").unwrap();
+    assert!(enable_manual_appimage(&path, &file, bytes).is_err());
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o111,
+        0
+    );
+}
 #[tauri::command]
 pub fn open_desktop_releases() -> Result<()> {
     open(std::ffi::OsStr::new(RELEASES))
@@ -311,13 +371,34 @@ fn open(target: &std::ffi::OsStr) -> Result<()> {
     #[cfg(windows)]
     let mut cmd = Command::new("explorer.exe");
     #[cfg(target_os = "macos")]
-    let mut cmd = Command::new("open");
+    let mut cmd = Command::new("/usr/bin/open");
     #[cfg(target_os = "linux")]
     let mut cmd = Command::new("xdg-open");
-    cmd.arg(target)
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+        // Launch the host browser/file manager with its own libraries.
+        for key in [
+            "APPIMAGE",
+            "APPDIR",
+            "LD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "GI_TYPELIB_PATH",
+        ] {
+            cmd.env_remove(key);
+        }
+    }
+    let child = cmd
+        .arg(target)
         .spawn()
-        .map(|_| ())
-        .map_err(|_| "无法打开发布页或下载目录".into())
+        .map_err(|_| "无法打开发布页或下载目录")?;
+    #[cfg(unix)]
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut child = child;
+        let _ = child.wait();
+    });
+    #[cfg(not(unix))]
+    drop(child);
+    Ok(())
 }
 
 pub fn changed(app: &AppHandle, previous: Preferences) {

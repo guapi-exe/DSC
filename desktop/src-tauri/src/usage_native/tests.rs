@@ -2,6 +2,21 @@ use super::types::{ParseState, Tokens};
 use super::*;
 use serde_json::json;
 use std::io::Write;
+#[test]
+fn only_use_absolute_source_roots_in_a_desktop_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let custom = dir.path().join("My Tools");
+    let fallback = dir.path().join(".codex");
+    for value in [None, Some("".into()), Some("relative/path".into())] {
+        assert_eq!(source_root(value, fallback.clone()), fallback);
+    }
+    assert_eq!(
+        source_root(Some(custom.clone().into_os_string()), fallback),
+        custom
+    );
+    assert_eq!(candidate_path(Path::new(".codex/sessions")), "");
+    assert_eq!(candidate_path(&custom), custom.to_string_lossy());
+}
 fn parse(v: serde_json::Value, k: SourceKind, s: &mut ParseState) -> Option<Event> {
     parser::parse(serde_json::from_value(v).unwrap(), &k, s)
 }
@@ -824,4 +839,72 @@ fn large_codex_body_shows_tail_first_and_merges_it_exactly_once() {
     let file=cache.files.values().next().unwrap();
     assert_eq!(file.events.len(),1);
     assert_eq!(file.events.values().next().unwrap().tokens.total(),127);
+}
+
+#[test]
+fn saturated_codex_index_keeps_advancing_without_rebilling_history() {
+    use super::scan::{self, FileCache, SourceCache};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rollout-live.jsonl");
+    fs::write(&path, "").unwrap();
+    let source = UsageSource {
+        id: "test".into(),
+        kind: SourceKind::Codex,
+        enabled: true,
+        path: path.to_string_lossy().into_owned(),
+    };
+    let mut cache = SourceCache {
+        history_version: scan::CODEX_VERSION,
+        fingerprint: fingerprint(&source),
+        ..Default::default()
+    };
+    let mut file = FileCache {
+        history_version: scan::CODEX_VERSION,
+        ..Default::default()
+    };
+    let before = Utc::now().timestamp_millis() - 2 * 86400000;
+    for n in 0..scan::MAX_EVENTS {
+        let row = Event {
+            key: format!("{n:064x}"),
+            timestamp: before + n as i64,
+            model: "m".into(),
+            provider: "p".into(),
+            tokens: Tokens {
+                input: 1,
+                output: 2,
+                read: 3,
+                write: 4,
+            },
+            requests: 1,
+            final_record: true,
+            session_aggregate: false,
+            observed_at: None,
+        };
+        file.events.insert(row.key.clone(), row);
+    }
+    cache
+        .files
+        .insert(parser::hash(path.to_string_lossy().as_bytes()), file);
+    let message = json!({"timestamp":stamp(),"type":"token_usage_record","payload":{"response_id":"unique","usage":{"input_tokens":123,"output_tokens":7}}});
+    append(&path, message.clone());
+    scan::refresh(&source, &mut cache, 0).unwrap();
+    assert_eq!(cache.status.status, "ready");
+    let packed = serde_json::to_vec(&cache).unwrap();
+    assert!(packed.len() < 20 * 1024 * 1024);
+    let mut cache: SourceCache = serde_json::from_slice(&packed).unwrap();
+    append(&path, message);
+    scan::refresh(&source, &mut cache, 0).unwrap();
+    let f = cache.files.values().next().unwrap();
+    assert_eq!(f.rows().count(), scan::MAX_EVENTS + 1);
+    assert_eq!(f.rows().map(|e| e.tokens.total()).sum::<u64>(), 1000130);
+    assert_eq!(f.rows().map(|e| e.requests).sum::<u64>(), 100001);
+    assert!(f.events.len() < scan::MAX_EVENTS / 2);
+    scan::refresh(&source, &mut cache, before + 12345).unwrap();
+    assert_eq!(
+        cache.files.values().next().unwrap().rows().count(),
+        100001 - 12345
+    );
+    fs::write(&path, "").unwrap();
+    scan::refresh(&source, &mut cache, 0).unwrap();
+    assert_eq!(cache.files.values().next().unwrap().rows().count(), 0);
 }

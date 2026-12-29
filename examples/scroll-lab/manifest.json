@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "scroll-lab",
+  "name": "列表实验室",
+  "version": "1.0.0",
+  "description": "离线模拟 1,000 台主机，测试连续滚动、详情返回和滚轮选中。",
+  "author": "DSC",
+  "category": "custom",
+  "icon": "Server",
+  "accent": "#237359",
+  "entry": "card.lua",
+  "refreshMs": 30000,
+  "permissions": [
+    "storage.state"
+  ],
+  "settings": [],
+  "surfaces": [
+    "preview",
+    "detail"
+  ]
+}

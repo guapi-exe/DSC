@@ -304,6 +304,79 @@
         "schemaVersion": {
           "const": 1
         },
+        "sidebar": {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "enum": [
+                "overview",
+                "cards",
+                "streaming",
+                "usage",
+                "clock",
+                "music",
+                "notes",
+                "printers",
+                "device-status",
+                "settings"
+              ]
+            },
+            "icon": {
+              "enum": [
+                "LayoutDashboard",
+                "Printer3D",
+                "Activity",
+                "ChartColumn",
+                "Clock3",
+                "Music",
+                "StickyNote",
+                "Monitor",
+                "Grid2X2",
+                "Network",
+                "Gamepad2",
+                "Blocks",
+                "CircuitBoard",
+                "Workflow"
+              ]
+            },
+            "label": {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            "order": {
+              "default": 0,
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "shortcuts": {
+              "items": {
+                "enum": [
+                  "overview",
+                  "cards",
+                  "streaming",
+                  "usage",
+                  "clock",
+                  "music",
+                  "notes",
+                  "printers",
+                  "device-status",
+                  "settings"
+                ]
+              },
+              "maxItems": 3,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "after",
+            "label",
+            "icon"
+          ],
+          "type": "object"
+        },
         "version": {
           "maxLength": 32,
           "minLength": 1,
@@ -376,8 +449,7 @@
                       "stocks.quote",
                       "audio.level",
                       "system.info",
-                      "storage.state",
-                      "notes.local"
+                      "storage.state"
                     ]
                   },
                   "type": "array",
@@ -439,20 +511,20 @@
                   "maxItems": 32,
                   "type": "array"
                 },
-                "version": {
-                  "maxLength": 32,
-                  "type": "string"
-                },
                 "surfaces": {
-                  "type": "array",
-                  "maxItems": 2,
-                  "uniqueItems": true,
                   "items": {
                     "enum": [
                       "preview",
                       "detail"
                     ]
-                  }
+                  },
+                  "maxItems": 2,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "version": {
+                  "maxLength": 32,
+                  "type": "string"
                 }
               },
               "required": [
@@ -472,8 +544,21 @@
               ],
               "type": "object"
             },
+            "modules": {
+              "additionalProperties": {
+                "maxLength": 131072,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 32,
+              "propertyNames": {
+                "maxLength": 80,
+                "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*){0,5}$"
+              },
+              "type": "object"
+            },
             "source": {
-              "description": "UTF-8 Lua source, at most 128 KiB; no filesystem, network, process or module APIs.",
+              "description": "UTF-8 card.lua. Only local require('views.detail'); 128 KiB total including generated loader.",
               "maxLength": 131072,
               "minLength": 1,
               "type": "string"

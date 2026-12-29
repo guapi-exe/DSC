@@ -9,15 +9,65 @@ use std::{
 pub const MAX_SOURCE: usize = 128 * 1024;
 pub const BUILTINS: &[&str] = &[
     "clock",
+    "calendar",
+    "github",
+    "servers",
+    "smart-home",
+    "smart-slot",
     "ai-usage",
     "system",
     "pc-monitor",
+    "music",
+    "weather",
     "notes",
     "printers",
-    "weather",
 ];
+pub(crate) fn retired_builtin(id: &str) -> bool {
+    matches!(id, "audio" | "conversations" | "stocks" | "pocket")
+}
+
+// Only project the settings sent to a device. A local built-in may not exist on
+// older firmware; losing that resource locally would also lose its preferences.
+pub(crate) fn filter_card_refs(
+    fields: &mut Object,
+    cards: &[InstalledCard],
+    available: impl Fn(&str) -> bool,
+) {
+    let known = |id: &str| available(id) && cards.iter().any(|c| c.manifest.id == id);
+    let enabled = |id: &str| available(id) && cards.iter().any(|c| c.manifest.id == id && c.enabled);
+    if let Some(order) = fields.get_mut("cardOrder").and_then(|v| v.as_array_mut()) {
+        order.retain(|v| v.as_str().is_none_or(known));
+    }
+    if let Some(spans) = fields.get_mut("cardSpans").and_then(|v| v.as_object_mut()) {
+        spans.retain(|id, _| known(id));
+    }
+    if let Some(grid) = fields.get_mut("gridLayout") {
+        for key in ["landscape", "portrait"] {
+            if let Some(items) = grid.get_mut(key).and_then(|v| v.as_object_mut()) {
+                items.retain(|id, _| known(id));
+            }
+        }
+    }
+    if fields.get("activeCardId").and_then(|v| v.as_str()).is_some_and(|id| !enabled(id)) {
+        let next = fields.get("cardOrder").and_then(|v| v.as_array())
+            .and_then(|ids| ids.iter().filter_map(|v| v.as_str()).find(|id| enabled(id)))
+            .or_else(|| cards.iter().find(|c| c.enabled && available(&c.manifest.id)).map(|c| c.manifest.id.as_str()));
+        if let Some(id) = next {
+            fields.insert("activeCardId".into(), id.to_owned().into());
+        } else {
+            fields.remove("activeCardId");
+        }
+    }
+}
+
+pub(crate) fn migrate_builtin_cards(p: &mut Persisted) {
+    p.state.cards.retain(|c| !c.builtin || !retired_builtin(&c.manifest.id));
+    filter_card_refs(&mut p.pending_setting_patch, &p.state.cards, |_| true);
+}
+
 pub struct Store {
     pub file: PathBuf,
+    pub builtin_dir: PathBuf,
     pub persisted: Persisted,
 }
 impl Store {
@@ -32,7 +82,7 @@ impl Store {
             Persisted::default()
         };
         persisted.state.device.connected = false;
-        persisted.state.cards.retain(|card| !(card.builtin && ["audio","conversations","stocks"].contains(&card.manifest.id.as_str())));
+        migrate_builtin_cards(&mut persisted);
         if persisted.state.data.usage.freshness == "current" {
             persisted.state.data.usage.freshness = "cached".into();
         }
@@ -73,16 +123,12 @@ impl Store {
                 .iter_mut()
                 .find(|c| c.manifest.id == *id)
             {
-                card.manifest = manifest;
-                card.builtin = true;
-                card.source = Some(source);
-                card.settings = merge_defaults(&card.manifest, &card.settings);
-                validate_settings(&card.manifest, &card.settings)?;
+                crate::card_versions::startup(card, manifest, source, persisted.card_versions.entry(id.to_string()).or_default())?;
             } else {
                 let settings = merge_defaults(&manifest, &Object::new());
                 persisted.state.cards.push(InstalledCard {
                     manifest,
-                    enabled: true,
+                    enabled: !crate::links::card(id),
                     builtin: true,
                     settings,
                     source: Some(source),
@@ -92,7 +138,8 @@ impl Store {
         }
         persisted.state.app_version = env!("CARGO_PKG_VERSION").into();
         normalize_order(&mut persisted.state);
-        let store = Self { file, persisted };
+        crate::card_versions::bound(&mut persisted)?;
+        let store = Self { file, builtin_dir:builtin_dir.to_path_buf(), persisted };
         store.save()?;
         Ok(store)
     }
@@ -103,14 +150,34 @@ impl Store {
         let mut next = self.persisted.clone();
         f(&mut next)?;
         normalize_order(&mut next.state);
+        crate::card_versions::record(&self.persisted.state, &mut next)?;
         atomic_json(&self.file, &next)?;
         self.persisted = next;
         Ok(self.persisted.state.clone())
     }
 }
+/// A Unix FIFO can block in open() itself, before a metadata or size check.
+/// Inspect the opened descriptor too, so replacing a selected file is harmless.
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(file)
+}
 pub fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    let file = open_regular(path).map_err(|_| "无法读取指定文件".to_string())?;
+    read_bounded_file(&file, limit)
+}
+pub(crate) fn read_bounded_file(file: &fs::File, limit: usize) -> Result<Vec<u8>> {
     use std::io::Read;
-    let file = fs::File::open(path).map_err(|_| "无法读取指定文件".to_string())?;
     if file
         .metadata()
         .map_err(|_| "无法读取文件信息".to_string())?
@@ -256,7 +323,7 @@ pub fn merge_defaults(m: &CardManifest, settings: &Object) -> Object {
         })
         .collect()
 }
-fn validate_setting(s: &CardSetting, value: &serde_json::Value) -> Result<()> {
+pub(crate) fn validate_setting(s: &CardSetting, value: &serde_json::Value) -> Result<()> {
     let ok = match s.kind.as_str() {
         "string" => value.as_str().is_some_and(|v| v.len() <= 4096),
         "boolean" => value.is_boolean(),
@@ -276,6 +343,23 @@ fn validate_setting(s: &CardSetting, value: &serde_json::Value) -> Result<()> {
         Err(format!("设置 {} 的值无效", s.key))
     }
 }
+// Only dedicated Card Kit controls have these constraints. Ordinary script
+// strings (including IDs that happen to resemble preference names) stay free.
+pub(crate) fn valid_card_preference(s:&CardSetting, v:&serde_json::Value)->bool {
+    let Some(text)=v.as_str() else {return false};
+    match s.key.as_str() {
+        "dscBackground"=>text.is_empty() || crate::card_photo::valid_digest(text),
+        "dscOrder"=>{
+            let default=s.default.as_ref().and_then(|v|v.as_str()).unwrap_or("");
+            if text.len()>128 || text.len()!=default.len() {return false;}
+            let mut a=text.split(',').collect::<Vec<_>>();
+            let mut b=default.split(',').collect::<Vec<_>>();
+            a.sort_unstable();b.sort_unstable();
+            a==b && a.iter().all(|id|!id.is_empty()&&id.bytes().all(|b|b.is_ascii_digit()))
+        }
+        _=>false,
+    }
+}
 pub fn validate_settings(m: &CardManifest, settings: &Object) -> Result<()> {
     for (key, value) in settings {
         let def = m
@@ -284,6 +368,11 @@ pub fn validate_settings(m: &CardManifest, settings: &Object) -> Result<()> {
             .find(|s| s.key == *key)
             .ok_or_else(|| format!("未知设置 {key}"))?;
         validate_setting(def, value)?;
+        if def.kind=="string" && matches!(key.as_str(),"dscOrder"|"dscBackground")
+            && m.settings.iter().any(|s|s.key=="dscDensity"&&s.kind=="select")
+            && !valid_card_preference(def,value) {
+            return Err(format!("设置 {key} 的值无效"));
+        }
     }
     Ok(())
 }
@@ -297,7 +386,7 @@ pub fn merge_device_settings(base: &DeviceSettings, patch: &serde_json::Value, c
         let object = base.as_object_mut().ok_or("设备设置结构无效")?;
         for (key, value) in patch.as_object().ok_or("设备设置修改格式无效")? {
             let target = object.get_mut(key).ok_or_else(|| format!("未知设备设置：{key}"))?;
-            if key=="cardSpans" { *target=value.clone(); } else if target.is_object() {
+            if matches!(key.as_str(),"cardSpans"|"landscape"|"portrait") { *target=value.clone(); } else if target.is_object() {
                 merge(target, value)?;
             } else {
                 *target = value.clone();
@@ -314,6 +403,7 @@ pub fn merge_device_settings(base: &DeviceSettings, patch: &serde_json::Value, c
 pub fn validate_device_settings(s: &DeviceSettings, cards: &[InstalledCard]) -> Result<()> {
     crate::display::validate(&s.idle_clock)?;
     s.idle_policy.validate()?;
+    if !s.appearance.valid(){return Err("主题颜色、背景或动效配置无效".into())}
     if !["wired", "wireless"].contains(&s.secondary_display.mode.as_str())
         || !["quality", "balanced", "fast", "original"].contains(&s.secondary_display.profile.as_str())
         || ![30, 45, 60].contains(&s.secondary_display.fps_limit) {
@@ -339,6 +429,14 @@ pub fn validate_device_settings(s: &DeviceSettings, cards: &[InstalledCard]) -> 
     let mut seen = HashSet::new();
     if s.card_spans.len()>64 || s.card_spans.iter().any(|(id,n)| !valid_id(id)||!matches!(n,1|2|4)) {
         return Err("卡片尺寸无效".into());
+    }
+    for (portrait, items) in [(false,&s.grid_layout.landscape), (true,&s.grid_layout.portrait)] {
+        if items.len()>64 || items.iter().any(|(id,p)| {
+            !valid_id(id) || !match p.size.as_str() {
+                "small" => !portrait, "wide" => p.cell%2==0,
+                "tall" => !portrait && p.cell%4<2, "full" => p.cell%4==0, _=>false,
+            }
+        }) {return Err("桌面卡片位置或尺寸无效".into());}
     }
     for id in &s.card_order {
         if !seen.insert(id) || !cards.iter().any(|c| c.manifest.id == *id) {
@@ -390,7 +488,8 @@ pub fn set_enabled(state: &mut AppState, id: &str, enabled: bool) -> Result<()> 
 }
 pub fn normalize_order(state: &mut AppState) {
     if !state.cards.is_empty() && !state.cards.iter().any(|c| c.enabled) {
-        state.cards[0].enabled = true;
+        let fallback = state.cards.iter().position(|c| c.manifest.id == "clock").unwrap_or(0);
+        state.cards[fallback].enabled = true;
     }
     let ids: Vec<_> = state.cards.iter().map(|c| c.manifest.id.clone()).collect();
     let mut seen = HashSet::new();
@@ -399,6 +498,8 @@ pub fn normalize_order(state: &mut AppState) {
         .card_order
         .retain(|id| ids.contains(id) && seen.insert(id.clone()));
     state.settings.card_spans.retain(|id,_| ids.contains(id));
+    state.settings.grid_layout.landscape.retain(|id,_|ids.contains(id));
+    state.settings.grid_layout.portrait.retain(|id,_|ids.contains(id));
     for id in ids {
         if !state.settings.card_order.contains(&id) {
             state.settings.card_order.push(id);
@@ -475,6 +576,27 @@ mod tests {
         assert_eq!(serialized["cpuFrequencyMhz"], 1008.0);
     }
     #[test]
+    fn bounded_reader_accepts_only_regular_files_within_budget() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("备份 01.json");
+        fs::write(&file, b"1234").unwrap();
+        assert_eq!(read_bounded(&file, 4).unwrap(), b"1234");
+        assert!(read_bounded(&file, 3).is_err());
+        assert!(read_bounded(temp.path(), 4096).is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn card_and_settings_reject_unconnected_fifo_without_waiting_for_a_writer() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("pending.zip");
+        let name = CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: name is a live, NUL-terminated path in a private directory.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(read_bounded(&path, 4096).is_err());
+        assert!(crate::package::checked(&path, None).is_err());
+    }
+    #[test]
     fn atomic_persistence_round_trip_and_failed_update() {
         let d = tempfile::tempdir().unwrap();
         let mut s = Store::open(d.path(), &d.path().join("missing")).unwrap();
@@ -499,6 +621,47 @@ mod tests {
             })
             .is_err());
         assert_eq!(s.persisted.state.settings.brightness, 42);
+    }
+    #[test]
+    fn retired_cards_do_not_hide_music_or_leak_into_layouts() {
+        use serde_json::json;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cards");
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(dir.path(), &root).unwrap();
+        let p = &mut s.persisted;
+        let mut legacy = p.state.cards.iter().find(|c| c.manifest.id == "music").unwrap().clone();
+        assert_eq!(legacy.manifest.category, "audio");
+        for id in ["pocket", "audio"] {
+            legacy.manifest.id = id.into();
+            p.state.cards.push(legacy.clone());
+        }
+        legacy.manifest.id = "stocks".into();
+        legacy.builtin = false;
+        p.state.cards.push(legacy);
+        p.state.settings.active_card_id = "pocket".into();
+        p.state.settings.card_order = vec!["pocket".into(), "music".into(), "clock".into()];
+        p.card_states.insert("pocket".into(), Object::from_iter([("save".into(), json!(42))]));
+        p.pending_setting_patch = json!({"activeCardId":"pocket", "cardOrder":["pocket","music","clock"],
+            "cardSpans":{"pocket":2,"music":4}, "gridLayout":{"landscape":{"pocket":{},"music":{}},
+            "portrait":{"audio":{},"clock":{}}}, "brightness":70}).as_object().unwrap().clone();
+        s.save().unwrap();
+        let p = Store::open(dir.path(), &root).unwrap().persisted;
+        assert!(p.state.cards.iter().any(|c| !c.builtin && c.manifest.id == "stocks"));
+        assert!(!p.state.cards.iter().any(|c| c.builtin && retired_builtin(&c.manifest.id)));
+        assert!(!p.state.cards.iter().any(|c| crate::links::card(&c.manifest.id) && c.enabled));
+        assert_eq!(p.state.settings.active_card_id, "music");
+        assert_eq!(&p.state.settings.card_order[..2], &["music", "clock"]);
+        assert_eq!(p.card_states["pocket"]["save"], 42);
+        let mut patch = p.pending_setting_patch;
+        assert_eq!(patch["activeCardId"], "music");
+        assert_eq!(patch["cardOrder"], json!(["music", "clock"]));
+        assert_eq!(patch["cardSpans"], json!({"music":4}));
+        assert_eq!(patch["gridLayout"], json!({"landscape":{"music":{}},"portrait":{"clock":{}}}));
+        filter_card_refs(&mut patch, &p.state.cards, |id| id == "clock");
+        assert_eq!(patch["activeCardId"], "clock");
+        assert_eq!(patch["cardOrder"], json!(["clock"]));
+        assert_eq!(patch["brightness"], 70);
+        assert_eq!(patch["gridLayout"]["landscape"], json!({}));
     }
     #[test]
     fn reopening_marks_cache_offline() {

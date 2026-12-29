@@ -1,0 +1,2961 @@
+[
+  {
+    "sha256": "3787fa5576e29c0bd4bc04ccc85292031b99d43fa9bd3521041e54d87c8c63ee",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "printers",
+      "name": "3D 打印机",
+      "version": "1.4.0",
+      "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Printer",
+      "accent": "#8EC5A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "printer.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "37e8f7687908b2ac9b325651d655808e8bce4893c63af096692e6127eb6fe803",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "printers",
+      "name": "3D 打印机",
+      "version": "1.4.0",
+      "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Printer",
+      "accent": "#8EC5A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "printer.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "c69f016dea9a080f0ec77f6833e1261a658d9661505d3c0a3a6580debcd2dde7",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "printers",
+      "name": "3D 打印机",
+      "version": "1.4.1",
+      "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Printer",
+      "accent": "#8EC5A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "printer.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "e86c16a5b85696d709045f7b2936f0b515fb2c6f36cb60602a0f9edcfed15ce9",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "pc-monitor",
+      "name": "电脑性能",
+      "version": "1.3.0",
+      "description": "同屏查看电脑负载、温度、风扇、内存、磁盘和网速，按可用传感器自动排布。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Monitor",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "processorRows",
+          "label": "处理器与显卡参数",
+          "type": "select",
+          "options": [
+            "自动",
+            "负载统计"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "lowerPanel",
+          "label": "左下区域",
+          "type": "select",
+          "options": [
+            "自动",
+            "磁盘读写",
+            "系统概况"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "showDisk",
+          "label": "显示磁盘容量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "showModels",
+          "label": "显示硬件型号",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "8445cb1780147b34ab1b08c0e9cf1f79a271070e33437d2c48e05457d322c3af",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "pc-monitor",
+      "name": "电脑性能",
+      "version": "1.3.1",
+      "description": "同屏查看电脑负载、温度、风扇、内存、磁盘和网速，按可用传感器自动排布。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Monitor",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "processorRows",
+          "label": "处理器与显卡参数",
+          "type": "select",
+          "options": [
+            "自动",
+            "负载统计"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "lowerPanel",
+          "label": "左下区域",
+          "type": "select",
+          "options": [
+            "自动",
+            "磁盘读写",
+            "系统概况"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "showDisk",
+          "label": "显示磁盘容量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "showModels",
+          "label": "显示硬件型号",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "b810e89b19e1167c95fe42d14e4ee8ff8a863699cb05da91af5c15af2a23bf90",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "system",
+      "name": "设备状态",
+      "version": "2.0.0",
+      "description": "显示本机资源、最近 60 秒 CPU 趋势及存储状态。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Activity",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "3a4fece348cd0cfd11216c3772a511960090565c86fe5884deb289c885a7d0ab",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "system",
+      "name": "设备状态",
+      "version": "2.0.1",
+      "description": "显示本机资源、最近 60 秒 CPU 趋势及存储状态。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Activity",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "5efc8b3ebee1c185d418fa7346b2341aae5de72e00839da32735a7c83e498aa9",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "ai-usage",
+      "name": "AI 用量",
+      "version": "2.1.1",
+      "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+      "author": "DSC",
+      "category": "ai",
+      "icon": "Sparkles",
+      "accent": "#82B7FF",
+      "entry": "card.lua",
+      "refreshMs": 5000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "ai.usage",
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "f86fec515c5aa960c47a807945124be636002b4da0d4fb9f3367af4271429010",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "ai-usage",
+      "name": "AI 用量",
+      "version": "2.1.1",
+      "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+      "author": "DSC",
+      "category": "ai",
+      "icon": "Sparkles",
+      "accent": "#82B7FF",
+      "entry": "card.lua",
+      "refreshMs": 5000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "ai.usage",
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "3258b17c8e01f54c376c9b4805d1000464c1a9bbab8d66db27c09a8248b1e115",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "ai-usage",
+      "name": "AI 用量",
+      "version": "2.1.2",
+      "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+      "author": "DSC",
+      "category": "ai",
+      "icon": "Sparkles",
+      "accent": "#82B7FF",
+      "entry": "card.lua",
+      "refreshMs": 5000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "ai.usage",
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "6b365d7b10b1fa235410d3383207fd320747421cda8aa5f415837f80eced7c43",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "clock",
+      "name": "时钟",
+      "version": "2.0.0",
+      "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Clock",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "clock.control",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showSeconds",
+          "label": "显示秒",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "caption",
+          "label": "底部文字",
+          "type": "string",
+          "default": ""
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "53d2eb867cabba1ff8105f666e479177e8b84285eb3aaea02f2cf50e8d834060",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "clock",
+      "name": "时钟",
+      "version": "2.1.0",
+      "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Clock",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "clock.control",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showSeconds",
+          "label": "显示秒",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "caption",
+          "label": "底部文字",
+          "type": "string",
+          "default": ""
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "3244fd16412c403ea8602a1373206d6e6bbccb9a15dc3d182515e23c3f67ac6b",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "notes",
+      "name": "桌面便签",
+      "version": "2.0.0",
+      "description": "离线便签、待办清单、置顶与归档。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "StickyNote",
+      "accent": "#AAB4C0",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "permissions": [
+        "notes.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "default": "给今天的自己"
+        },
+        {
+          "key": "body",
+          "label": "内容",
+          "type": "string",
+          "default": "保持好奇。\n把想法变成可以触摸的东西。"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "963f048a5d6a4bb232bbbec3b1a79dd6b686bdefc764cbe9ac5c375fce759f61",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "notes",
+      "name": "桌面便签",
+      "version": "2.1.0",
+      "description": "离线便签、待办清单、置顶与归档。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "StickyNote",
+      "accent": "#AAB4C0",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "permissions": [
+        "notes.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "default": "给今天的自己"
+        },
+        {
+          "key": "body",
+          "label": "内容",
+          "type": "string",
+          "default": "保持好奇。\n把想法变成可以触摸的东西。"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "f22125b18812ea5bbf39e620afc8461341b6301b2a85868618f2d681fa26324a",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "weather",
+      "name": "天气",
+      "version": "1.0.0",
+      "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CloudSun",
+      "accent": "#EDAB52",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "aacc575e327c76f430ac8dfee8b6a2675fd161a09cca02def24b192d6bbbb231",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "weather",
+      "name": "天气",
+      "version": "1.1.0",
+      "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CloudSun",
+      "accent": "#EDAB52",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "6a92384a6d2203178ac3a8b67a36598a47790f53e2fc0cbec7e8720550b5861e",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "printers",
+      "name": "3D 打印机",
+      "version": "1.5.0",
+      "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Printer",
+      "accent": "#8EC5A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "printer.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "fleet",
+            "status",
+            "camera",
+            "ams",
+            "control",
+            "history",
+            "connection"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "打印进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "打印温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "设备信息",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "d07260466db01e404ce9707b070e61fec7a7410f1ebf785eb251ca241115a387",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "pc-monitor",
+      "name": "电脑性能",
+      "version": "1.4.0",
+      "description": "同屏查看电脑负载、温度、风扇、内存、磁盘和网速，按可用传感器自动排布。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Monitor",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "processorRows",
+          "label": "处理器与显卡参数",
+          "type": "select",
+          "options": [
+            "自动",
+            "负载统计"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "lowerPanel",
+          "label": "左下区域",
+          "type": "select",
+          "options": [
+            "自动",
+            "磁盘读写",
+            "系统概况"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "showDisk",
+          "label": "显示磁盘容量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "showModels",
+          "label": "显示硬件型号",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "首要指标",
+          "type": "select",
+          "options": [
+            "last",
+            "cpu",
+            "gpu",
+            "memory",
+            "network"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "显卡负载",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "内存占用",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "网络速率",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "481a6984005a1827a89485f5a39e75df4f8e375fe09a15d26538bcf27464f7fa",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "system",
+      "name": "设备状态",
+      "version": "2.1.0",
+      "description": "显示本机资源、最近 60 秒 CPU 趋势及存储状态。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Activity",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "performance",
+            "connection",
+            "device"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "内存占用",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "设备温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "运行时长",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "ad534b948495dafa1dbd164887492f513024881e612748bef9edf794aa6c4761",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "ai-usage",
+      "name": "AI 用量",
+      "version": "2.2.0",
+      "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+      "author": "DSC",
+      "category": "ai",
+      "icon": "Sparkles",
+      "accent": "#82B7FF",
+      "entry": "card.lua",
+      "refreshMs": 5000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "ai.usage",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "overview",
+            "trends",
+            "sources"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "今日用量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "日均用量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "用量构成",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "7db8dacdeda69a893d8f2c79df7691c59afaf87083a8efac22f174bbbc7a9cf8",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "clock",
+      "name": "时钟",
+      "version": "2.2.0",
+      "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Clock",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "clock.control",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showSeconds",
+          "label": "显示秒",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "caption",
+          "label": "底部文字",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "clock",
+            "timer",
+            "stopwatch",
+            "alarms"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "日期",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "时区",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "下一次闹钟",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "11549d9647d80bfb19fabea0e5ee9e6fee694668a2958eb8bf16e04ed3aa2ff9",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "notes",
+      "name": "桌面便签",
+      "version": "2.2.0",
+      "description": "离线便签、待办清单、置顶与归档。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "StickyNote",
+      "accent": "#AAB4C0",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "permissions": [
+        "notes.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "default": "给今天的自己"
+        },
+        {
+          "key": "body",
+          "label": "内容",
+          "type": "string",
+          "default": "保持好奇。\n把想法变成可以触摸的东西。"
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "all",
+            "pinned",
+            "tasks",
+            "archive"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "便签内容",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "完成进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "便签数量",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "bd6a86097514de4dc13e6fcb326296475cc69257a0589ac4fd69c9fd4bb5cf5b",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "weather",
+      "name": "天气",
+      "version": "1.2.0",
+      "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CloudSun",
+      "accent": "#EDAB52",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "standard",
+            "compact",
+            "detailed"
+          ],
+          "default": "standard"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "forecast",
+            "metrics",
+            "calendar"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "体感温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "湿度与风力",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "逐小时预报",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "8c00b719e6cf1fab947b1a43b06cf36c466bf36cc734d5ba633da7722381f8e9",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "calendar",
+      "name": "日历",
+      "version": "1.0.0",
+      "description": "查看公历和农历，翻月选日，把重要日期放到桌面倒数。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CalendarDays",
+      "accent": "#77BAA6",
+      "entry": "card.lua",
+      "refreshMs": 15000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showLunar",
+          "label": "显示农历",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "sundayFirst",
+          "label": "每周从周日开始",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "key": "eventName",
+          "label": "重要日期名称",
+          "type": "string",
+          "default": "重要日期"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "60c7e133d467e10d9672271360cd4c8f81478fe356c0e27c4ecb7d8f5b00fc8e",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "github",
+      "name": "GitHub 动态",
+      "version": "1.2.0",
+      "description": "按时间查看公开动态和事件详情，关注仓库的星标、分支和待处理事项。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Github",
+      "accent": "#91A6DA",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "783cfc00c6edae4fd731b7230aae79276d8cdd878b0c1f0f7390786533b659c4",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "servers",
+      "name": "服务器与 NAS",
+      "version": "1.2.0",
+      "description": "查看多台主机的负载、内存、磁盘和网络速率，跟踪最近的变化。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Server",
+      "accent": "#80B8D1",
+      "entry": "card.lua",
+      "refreshMs": 15000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "130002f788041f4f0206f1a68ec47d1af6e3e0eb43fafc53693952bacebfca20",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "smart-home",
+      "name": "智能家居",
+      "version": "1.2.0",
+      "description": "查看传感器趋势，控制 Home Assistant 中选定的灯、开关和风扇。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "House",
+      "accent": "#DCAD68",
+      "entry": "card.lua",
+      "refreshMs": 10000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "7bf83b17e9773bb787c0a73fb980aaac5cbb3ff8184eff704db409d7b2a139ee",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "smart-slot",
+      "name": "动态卡片",
+      "version": "1.2.0",
+      "description": "自动显示计时、打印、主机告警、音乐或新动态，也可固定和打开来源。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Layers",
+      "accent": "#77BAA6",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "223120bbc59b17d488d9cc4fe43704aacfcd3ad47ea02d51451a980b3fd66e4e",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "music",
+      "name": "音乐",
+      "version": "1.4.0",
+      "description": "收听在线电台、收藏歌曲、播放本机音乐，遥控电脑切歌，查看封面和同步歌词。",
+      "author": "DSC",
+      "category": "audio",
+      "icon": "Music",
+      "accent": "#68BBA3",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [],
+      "settings": []
+    }
+  },
+  {
+    "sha256": "96c4e4c49238c3908abcc642d111119ddd3c119805a4194e9a7be3a7403132a9",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "printers",
+      "name": "3D 打印机",
+      "version": "1.5.1",
+      "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Printer",
+      "accent": "#8EC5A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "permissions": [
+        "printer.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "fleet",
+            "status",
+            "camera",
+            "ams",
+            "control",
+            "history",
+            "connection"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "打印进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "打印温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "设备信息",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "059746699765a9b1e6291887d9d0e13009d7aad160273245ef50cf545fba57c7",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "pc-monitor",
+      "name": "电脑性能",
+      "version": "1.4.1",
+      "description": "同屏查看电脑负载、温度、风扇、内存、磁盘和网速，按可用传感器自动排布。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Monitor",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "processorRows",
+          "label": "处理器与显卡参数",
+          "type": "select",
+          "options": [
+            "自动",
+            "负载统计"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "lowerPanel",
+          "label": "左下区域",
+          "type": "select",
+          "options": [
+            "自动",
+            "磁盘读写",
+            "系统概况"
+          ],
+          "default": "自动"
+        },
+        {
+          "key": "showDisk",
+          "label": "显示磁盘容量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "showModels",
+          "label": "显示硬件型号",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "首要指标",
+          "type": "select",
+          "options": [
+            "last",
+            "cpu",
+            "gpu",
+            "memory",
+            "network"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "显卡负载",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "内存占用",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "网络速率",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "89292b35bbea9a2e2fb7a8d7ed319e878525fd301391804596272c5e6d844154",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "system",
+      "name": "设备状态",
+      "version": "2.1.1",
+      "description": "显示本机资源、最近 60 秒 CPU 趋势及存储状态。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Activity",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "system.info",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "performance",
+            "connection",
+            "device"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "内存占用",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "设备温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "运行时长",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "9ff50c2f986af07461385063bcc88e5f2ad836d223f2411b2a97bff8d2c0d6b4",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "ai-usage",
+      "name": "AI 用量",
+      "version": "2.2.1",
+      "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+      "author": "DSC",
+      "category": "ai",
+      "icon": "Sparkles",
+      "accent": "#82B7FF",
+      "entry": "card.lua",
+      "refreshMs": 5000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "ai.usage",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "overview",
+            "trends",
+            "sources"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "今日用量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "日均用量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "用量构成",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "7a2fc208273ae37728d46639bbfa4309e3681be71d4f1e73bc433f830c5220a3",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "clock",
+      "name": "时钟",
+      "version": "2.2.1",
+      "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Clock",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "clock.control",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showSeconds",
+          "label": "显示秒",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "caption",
+          "label": "底部文字",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "clock",
+            "timer",
+            "stopwatch",
+            "alarms"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "日期",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "时区",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "下一次闹钟",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "53c377231ecd607158f9731630774c172266fa5103dde5124e30bff13d441953",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "notes",
+      "name": "桌面便签",
+      "version": "2.2.1",
+      "description": "离线便签、待办清单、置顶与归档。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "StickyNote",
+      "accent": "#AAB4C0",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "permissions": [
+        "notes.local",
+        "storage.state"
+      ],
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "settings": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "default": "给今天的自己"
+        },
+        {
+          "key": "body",
+          "label": "内容",
+          "type": "string",
+          "default": "保持好奇。\n把想法变成可以触摸的东西。"
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "all",
+            "pinned",
+            "tasks",
+            "archive"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "便签内容",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "完成进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "便签数量",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "f91fdfa7837f2f4029b17498b0bd566f7701e9ef9a2184edeb487db5bb820de5",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "weather",
+      "name": "天气",
+      "version": "1.2.1",
+      "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CloudSun",
+      "accent": "#EDAB52",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "forecast",
+            "metrics",
+            "calendar"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "体感温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "湿度与风力",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "逐小时预报",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "739292801bde042c3e2ce55889d3186cfe6921bb8bc3e52f73305dfbaceefa9c",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "calendar",
+      "name": "日历",
+      "version": "1.0.1",
+      "description": "查看公历和农历，翻月选日，把重要日期放到桌面倒数。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CalendarDays",
+      "accent": "#77BAA6",
+      "entry": "card.lua",
+      "refreshMs": 15000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showLunar",
+          "label": "显示农历",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "sundayFirst",
+          "label": "每周从周日开始",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "key": "eventName",
+          "label": "重要日期名称",
+          "type": "string",
+          "default": "重要日期"
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "148b6af771b5aae42a8cb014dd511fd140dfbe16deafda20a033a5b4235fac30",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "github",
+      "name": "GitHub 动态",
+      "version": "1.2.1",
+      "description": "按时间查看公开动态和事件详情，关注仓库的星标、分支和待处理事项。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Github",
+      "accent": "#91A6DA",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "3a7881132266d49e77fce1cc0680074b86e114f8254afa7de403d04730efe5aa",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "servers",
+      "name": "服务器与 NAS",
+      "version": "1.2.1",
+      "description": "查看多台主机的负载、内存、磁盘和网络速率，跟踪最近的变化。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Server",
+      "accent": "#80B8D1",
+      "entry": "card.lua",
+      "refreshMs": 15000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "de7811fa720dddba9ea4f669259d7626aa2b8bf06f8856f8b1b0caf68b359f25",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "smart-home",
+      "name": "智能家居",
+      "version": "1.2.1",
+      "description": "查看传感器趋势，控制 Home Assistant 中选定的灯、开关和风扇。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "House",
+      "accent": "#DCAD68",
+      "entry": "card.lua",
+      "refreshMs": 10000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "9b58b527bbcd7e5b61927525c72f6baf499d947ff6085ea911fa52f634666fc2",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "smart-slot",
+      "name": "动态卡片",
+      "version": "1.2.1",
+      "description": "自动显示计时、打印、主机告警、音乐或新动态，也可固定和打开来源。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Layers",
+      "accent": "#77BAA6",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "0db0aae80cfe0373372c2f3db27b959bb33bb01f53cec9288b119d02a670c9e2",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "music",
+      "name": "音乐",
+      "version": "1.4.1",
+      "description": "收听在线电台、收藏歌曲、播放本机音乐，遥控电脑切歌，查看封面和同步歌词。",
+      "author": "DSC",
+      "category": "audio",
+      "icon": "Music",
+      "accent": "#68BBA3",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "124db549a95cafd3f46c38b57bb9d7992eac0df9a438c0f1734d80286bfc143e",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "music",
+      "name": "音乐",
+      "version": "1.4.2",
+      "description": "收听在线电台、收藏歌曲、播放本机音乐，遥控电脑切歌，查看封面和同步歌词。",
+      "author": "DSC",
+      "category": "audio",
+      "icon": "Music",
+      "accent": "#68BBA3",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "歌手",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "同步歌词",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "播放进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "音频码率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "98c5b25024a448dd9ae1fafbad4d7cd9c736da96a0b1c63c6b93009b2a4e5167",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "weather",
+      "name": "天气",
+      "version": "1.2.3",
+      "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "CloudSun",
+      "accent": "#EDAB52",
+      "entry": "card.lua",
+      "refreshMs": 60000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "forecast",
+            "metrics",
+            "calendar"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "体感温度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "湿度与风力",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "逐小时预报",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "降水概率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscChart",
+          "label": "预报曲线",
+          "type": "select",
+          "options": [
+            "auto",
+            "line",
+            "area"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "e24e7b28c0bae15342b989ac6c7a4b0e3573be384cf49b85ab9c827e155c8d71",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "servers",
+      "name": "服务器与 NAS",
+      "version": "1.2.2",
+      "description": "查看多台主机的负载、内存、磁盘和网络速率，跟踪最近的变化。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Server",
+      "accent": "#80B8D1",
+      "entry": "card.lua",
+      "refreshMs": 15000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "CPU 占用",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "内存占用",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "磁盘使用率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "网络速率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscOrder",
+          "label": "指标顺序",
+          "type": "string",
+          "default": "1,2,3"
+        },
+        {
+          "key": "dscAccent1",
+          "label": "CPU 占用颜色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscAccent2",
+          "label": "内存占用颜色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscAccent3",
+          "label": "磁盘使用率颜色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscChart",
+          "label": "趋势图类型",
+          "type": "select",
+          "options": [
+            "auto",
+            "line",
+            "area"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "7dbde7d7b635dfc4a261ec5dfc47002ffcd090771b81cdc84d76ee44359265fa",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "ai-usage",
+      "name": "AI 用量",
+      "version": "2.2.3",
+      "description": "查看 Token 构成、年度活动、按日趋势与账户额度，支持触屏与旋钮。",
+      "author": "DSC",
+      "category": "ai",
+      "icon": "Sparkles",
+      "accent": "#82B7FF",
+      "entry": "card.lua",
+      "refreshMs": 5000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "ai.usage",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "overview",
+            "trends",
+            "sources"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "今日用量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "日均用量",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "用量构成",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "活跃天数",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField5",
+          "label": "单日峰值",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscAccent1",
+          "label": "今日用量颜色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscAccent2",
+          "label": "日均用量颜色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscOrder",
+          "label": "指标顺序",
+          "type": "string",
+          "default": "1,2"
+        },
+        {
+          "key": "dscChart",
+          "label": "桌面趋势图",
+          "type": "select",
+          "options": [
+            "auto",
+            "bars",
+            "line",
+            "area"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  }
+]

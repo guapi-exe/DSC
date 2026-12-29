@@ -33,6 +33,9 @@ export interface DisplayRuntimeState {
   reason: 'activity' | 'idle' | 'manual';
   effectiveBrightness: number;
   targetBrightness: number;
+  /** Optional physical ceiling; never persist it as the requested brightness. */
+  brightnessCap?: number;
+  limitReason?: string;
   idleSeconds: number;
   idlePhase?: 'disabled' | 'busy' | 'awake' | 'waiting' | 'counting' | 'idle' | 'manual' | 'standby' | null;
   canStandby?: boolean;

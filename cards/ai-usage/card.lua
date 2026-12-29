@@ -1,3 +1,5 @@
+-- dsc-feed: usage-history-v1
+-- dsc-days: selected-v1
 -- AI usage scenes use logical 548 × 322 and 1024 × 768 canvases.
 local fields = {"inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"}
 local labels = {"未缓存输入", "输出", "缓存读取", "缓存写入"}
@@ -97,6 +99,7 @@ local dark = {bg="#18181B", surface="#222225", fg="#FAFAFB", muted="#ADADB5", li
 local function count(v) return type(v)=="number" and v>=0 and v<1e15 and v or nil end
 local function number(v)
     if v==nil then return "—" end
+    if v>=1e12 then return string.format("%.2fT",v/1e12) end
     if v>=1e9 then return string.format("%.2fB",v/1e9) end
     if v>=1e7 then return string.format("%.1fM",v/1e6) end
     if v>=1e6 then return string.format("%.2fM",v/1e6) end
@@ -200,6 +203,7 @@ local function summary(ctx,days)
     local declared=({today=1,["7d"]=7,["30d"]=30,["90d"]=90,["365d"]=365,all=36500})[u.period] or 0
     local complete=ready and u.coverage~="partial" and u.freshness~="stale" and sync==now and (w~=nil or declared>=days)
     local daily=(u.history and u.history.daily) or (w and w.daily) or u.daily or {}
+    if type(daily)=="function" and first then daily=daily(iso(first-1),iso(last)) end
     local bins,records={},{}
     local total,active,seen,peak,requests=0,0,0,0,0
     local parts={inputTokens=0,outputTokens=0,cacheReadTokens=0,cacheWriteTokens=0}
@@ -215,7 +219,8 @@ local function summary(ctx,days)
                 if n>0 and bins[i]==n then active=active+1 end
                 peak=math.max(peak,bins[i])
                 total=total+n
-                requests=requests+(count(row.requests) or 0)
+                local calls=count(row.requests)
+                requests=requests and calls and requests+calls or nil
                 if records[i] then
                     local old,cost=count(tonumber(records[i].costUsd)),count(tonumber(row.costUsd))
                     records[i]={costUsd=old and cost and old+cost or nil}
@@ -235,11 +240,13 @@ local function summary(ctx,days)
     elseif not parts and declared<=days and total==u.totalTokens then parts=sum_split(u,total) end
     if not ready or (not complete and seen==0 and total==0) then parts,total,requests=nil,nil,nil end
     local exact=w~=nil or (ready and declared>0 and declared<=days and total==u.totalTokens)
-    local coverage=not ready and "在上位机同步用量" or u.coverage=="partial" and "部分数据" or sync~=now and "等待今日同步" or
+    local coverage=not ready and "在上位机同步用量" or u.freshness=="stale" and "数据已过期" or sync~=now and "等待今日同步" or
+        u.coverage=="partial" and "部分数据" or u.freshness=="cached" and "缓存数据" or
         not complete and ("已同步 "..declared.." 天范围") or seen==0 and total and total>0 and "暂无每日明细" or "完整统计"
+    local dailyComplete=complete and (seen>0 or total==0)
     return {u=u,offset=offset,now=now,ready=ready,sync=stamp(sync,minutes),last=last,first=first,days=days,
         total=total,parts=parts,requests=requests,active=active,seen=seen,peak=peak,bins=bins,records=records,previous=previous,
-        complete=complete,coverage=coverage,today=ready and last==now and (bins[days] or (complete and 0)) or nil,
+        complete=dailyComplete,coverage=coverage,today=ready and last==now and (bins[days] or (days==1 and total) or (dailyComplete and 0)) or nil,
         average=complete and total and total/days or nil,tools=exact and ((w or u).tools or {}) or {},
         models=exact and ((w or u).models or {}) or {}}
 end
@@ -321,10 +328,14 @@ end
 
 local function render(ctx)
     local s=summary(ctx,period(ctx.state))
+    local density=DSC and DSC.density and DSC.density(ctx) or (ctx.settings or {}).dscDensity or "detailed"
+    local low,high=density=="compact",density=="detailed"
     local small=ctx.surface=="preview" or (ctx.surface==nil and not ctx.focused)
     local sx,sy=ctx.width/(small and 548 or 1024),ctx.height/(small and 322 or 768)
     local sc=math.min(sx,sy)
     local p=ctx.theme=="light" and light or dark
+    local todayInk=DSC and DSC.metricInk and DSC.metricInk(ctx,1)
+    local averageInk=DSC and DSC.metricInk and DSC.metricInk(ctx,2)
     local scene={width=ctx.width,height=ctx.height,background=small and p.surface or p.bg,nodes={},actions={}}
     local function add(node)
         node.x,node.y=node.x*sx,node.y*sy
@@ -335,6 +346,7 @@ local function render(ctx)
         scene.nodes[#scene.nodes+1]=node
     end
     local function text(id,x,y,w,h,v,size,color,align)
+        if small then size=math.max(size,16.5) end
         add({id=id,type="text",x=x,y=y,width=w,height=h,text=tostring(v),fontSize=size,color=color or p.fg,align=align or "left"})
     end
     local function rect(id,x,y,w,h,color,r)
@@ -355,9 +367,15 @@ local function render(ctx)
     local function selection(id,x,y,w,h,color,r,opacity)
         add({id=id,type="rect",x=x,y=y,width=w,height=h,color=color,radius=r,opacity=opacity,motion="selection"})
     end
+    -- LVGL positions the top of a line, not its ink centre. Keep the text
+    -- line centred in the control, independently of the 44-unit tap target.
+    local function chip_label(draw,id,x,cy,w,label,size,ink,ratio)
+        local line=size*(small and 1.60 or 1.54)*(ratio or 1)
+        draw(id.."-label",x+2,cy-line/2,w-4,line,label,size,ink,"center")
+    end
     local function button(id,x,y,w,h,label,nav,disabled)
         rect(id.."-fill",x+2,y+2,w-4,h-4,p.dock,11)
-        text(id.."-label",x+2,y+(h-23)/2,w-4,25,label,16,disabled and p.disabled or p.muted,"center")
+        chip_label(text,id,x,y+h/2,w,label,16,disabled and p.disabled or p.muted,sc/sy)
         if not disabled then action(id,x,y,w,h,label,nav) end
     end
     -- Each item keeps its touch rectangle. Only the shared inset changes position.
@@ -376,8 +394,8 @@ local function render(ctx)
         at=x
         for _,item in ipairs(items) do
             local key,label,w,disabled=item[1],item[2],item[3],item[4]
-            text(key.."-label",at+2,y+10.5,w-4,25,label,small and 15 or 16,
-                disabled and p.disabled or key==selected and p.fg or p.muted,"center")
+            chip_label(text,key,at,y+22,w,label,small and 16.5 or 16,
+                disabled and p.disabled or key==selected and p.fg or p.muted,sc/sy)
             if not disabled then action(key,at,y,w,44,label) end
             at=at+w+gap
         end
@@ -400,18 +418,123 @@ local function render(ctx)
             text("usage-split-"..i,at,y+22,w/4-4,34,number(s.parts and s.parts[f]),size,p.colors[i])
         end
     end
-    local function sync_text() return ctx.data.demo and "示例数据" or "同步 "..s.sync end
+    local function sync_text()
+        if ctx.data.demo then return "示例数据" end
+        if not s.ready then return "待同步" end
+        return (s.u.freshness=="cached" and "缓存 " or s.u.freshness=="stale" and "已过期 " or "同步 ")..s.sync
+    end
+    if small and DSC and (DSC.adapt(ctx) or DSC.order(ctx,{1,2})[1]==2) then
+        local q=DSC.canvas(ctx);local w,h,u=q.w,q.h,q.scale
+        local a,b,parts=DSC.field(ctx,1),DSC.field(ctx,2),DSC.field(ctx,3)
+        local detailed=q.high or (not q.low and h>=325);local wide=q.wide
+        if q.low then b=false end
+        local cap=q.caption(sync_text());q.txt("usage-title",20,12,97,31,"AI 用量",21)
+        local quick={{1,"今日"},{7,"7 天"},{30,"30 天"}}
+        if s.days>30 then quick[4]={s.days,s.days==365 and "1 年" or "90 天"} end
+        local x,cell,cy=110,#quick==4 and 51 or 59,28
+        q.box("usage-period-rail",x,cy-19,cell*#quick,38,p.dock,11)
+        for _,v in ipairs(quick) do
+            local key="period-"..v[1]
+            if v[1]==s.days then q.box("usage-period-selection",x+3,cy-16,cell-6,32,p.selected,9,"selection") end
+            chip_label(q.txt,key,x,cy,cell,v[2],15,v[1]==s.days and p.fg or p.muted)
+            q.scene.actions[#q.scene.actions+1]={id=key,x=x*u,y=(cy-22)*u,width=cell*u,height=44*u,label=v[2]};x=x+cell
+        end
+        q.txt("usage-status",x+4,cy-11,w-x-22,22,cap,14,p.muted,"right")
+        local col=wide and w*.49 or w;local right=wide and col+14 or 19
+        local gap=(w-right-18)/4
+        q.txt("usage-total",19,54,col-183,56,number(s.total),42,q.ink)
+        q.txt("usage-period",20,106,col-185,25,(s.days==1 and "今日" or "近 "..s.days.." 天").." · Token",15,p.muted)
+        local y=a and b and 58 or 74
+        local summaries={{a,"今日",s.today,"today",todayInk},{b,"日均",s.average,"average",averageInk}}
+        for _,v in ipairs(DSC.ordered(ctx,summaries,{1,2})) do
+            if v[1] then
+                q.txt("usage-"..v[4].."-label",col-167,y,41,27,v[2],15,p.muted)
+                q.txt("usage-"..v[4],col-126,y-2,105,31,number(v[3]),20,v[5] or p.fg,"right");y=y+34
+            end
+        end
+        local top=wide and 61 or 137
+        if parts and not q.low then
+            for i,key in ipairs(fields) do
+                local x0=right+(i-1)*gap
+                q.txt("usage-split-label-"..i,x0,top,gap-3,22,labels[i],14,p.muted)
+                q.txt("usage-split-"..i,x0,top+19,gap-3,29,number(s.parts and s.parts[key]),18,p.colors[i])
+            end
+            top=top+54
+        end
+        local bucket=s.days==365 and 14 or s.days==90 and 3 or 1
+        local values={}
+        local peak,active,maximum=0,0,0
+        for i=1,s.days do
+            local j=(i-1)//bucket+1
+            local value=s.ready and s.bins[i]
+            if value then
+                if value>0 then active=active+1 end
+                maximum=math.max(maximum,value)
+                values[j]=math.max(0,values[j] or 0)+value
+            elseif values[j]==nil then values[j]=s.complete and 0 or -1 end
+            peak=math.max(peak,values[j])
+        end
+        if peak>0 then for i,v in ipairs(values) do if v>=0 then values[i]=v/peak end end end
+        local showActive,showPeak=DSC.field(ctx,4),q.high and DSC.field(ctx,5)
+        local facts=not q.low and (wide or h>=385) and (showActive or showPeak)
+        if facts or q.high or (q.low and parts) then
+            local x0=wide and 20 or right;local span=wide and col-41 or (w-x0-20)
+            local y0=wide and 150 or top+1
+            if parts and s.parts and s.total and s.total>0 then
+                q.box("usage-composition-track",x0,y0,span,6,p.track,2)
+                local used=0
+                for i,f in ipairs(fields) do
+                    local dw=math.min(span-used,span*(s.parts[f] or 0)/s.total)
+                    if dw*u>=1 then q.box("usage-composition-"..i,x0+used,y0,dw,6,p.colors[i]);used=used+dw end
+                end
+                y0=y0+14
+            end
+            if facts then
+                local days=s.ready and (s.complete or active>0) and ((s.complete and "" or "≥ ")..active.." 天") or "—"
+                if showActive then q.txt("usage-active-days",x0,y0+4,span*.5,28,"活跃 "..days,16,p.muted) end
+                if showPeak then
+                    q.txt("usage-peak",x0+span*.5,y0+4,span*.5,28,"单日峰值  "..number(s.ready and (s.complete or maximum>0) and maximum or nil),16,p.muted,"right")
+                end
+                y0=y0+43
+            end
+            if not wide then top=y0 end
+        end
+        local endY=h-(detailed and h>=276 and 46 or 15)
+        local chart=(ctx.settings or {}).dscChart
+        if #values>1 and (chart=="line" or chart=="area") then
+            local count=#values
+            for i=1,count do if values[i]<0 then values[i]=nil end end
+            DSC.trend(q.put,"usage-series",right,top,w-right-20,endY-top,values,q.ink,{count=count,min=0,max=1,limit=5,fill=chart=="area"})
+        else
+            DSC.bars(q.put,"usage-series",right,top,w-right-20,endY-top,values,q.ink,2)
+        end
+        q.box("usage-baseline",right,endY,w-right-20,1,p.line)
+        if endY<h-20 then
+            local foot,span=endY+6,w-right-20
+            q.txt("usage-date-first",right,foot,55,26,short(s.first),14,p.muted)
+            q.txt("usage-date-sep",right+55,foot,19,26,"–",14,p.muted,"center")
+            q.txt("usage-date-last",right+78,foot,55,26,short(s.last),14,p.muted)
+            if not facts and showActive then
+                local days=s.ready and (s.complete or active>0) and ((s.complete and "" or "≥ ")..active.." 天") or "— 天"
+                q.txt("usage-active-days",right+135,foot,span-284,26,"活跃 "..days,14,p.muted,"center")
+            end
+            q.txt("usage-coverage",right+span-147,foot,147,26,s.coverage,14,p.muted,"right")
+        end
+        return q.scene
+    end
     if small then
-        text("usage-title",22,14,170,36,"AI 用量",23)
-        segments("period",208,12,1,(s.days==7 or s.days==30) and ("period-"..s.days),
-            {{"period-7","7 天",71},{"period-30","30 天",71}})
-        text("usage-status",357,23,168,25,ctx.data.demo and "示例数据" or s.sync,12,p.muted,"right")
+        text("usage-title",22,16,114,36,"AI 用量",23)
+        local cell=s.days>30 and 56 or 72
+        local quick={{"period-1","今日",cell},{"period-7","7 天",cell},{"period-30","30 天",cell}}
+        if s.days>30 then quick[4]={"period-"..s.days,s.days==365 and "1 年" or "90 天",cell} end
+        segments("period",126,12,1,"period-"..s.days,quick)
+        text("usage-status",357,21,168,26,sync_text(),12,p.muted,"right")
         text("usage-total",22,59,285,63,number(s.total),48)
         text("usage-period",24,123,284,25,(s.days==1 and "今日" or "近 "..s.days.." 天").." · Token",15,p.muted)
         text("usage-today-label",340,69,51,25,"今日",15,p.muted)
-        text("usage-today",391,65,134,34,number(s.today),22,p.fg,"right")
+        text("usage-today",391,65,134,34,number(s.today),22,todayInk or p.fg,"right")
         text("usage-average-label",340,105,51,25,"日均",15,p.muted)
-        text("usage-average",391,101,134,34,number(s.average),22,p.fg,"right")
+        text("usage-average",391,101,134,34,number(s.average),22,averageInk or p.fg,"right")
         columns(22,158,504,20);composition(22,210,504,5)
         -- The home renderer creates one widget per preview bar. Retain all days
         -- in long periods by grouping the miniature into at most thirty bars.
@@ -462,16 +585,18 @@ local function render(ctx)
             button(kind.."-prev",x+w-124,y+7,49,44,"‹",nil,page==0)
             button(kind.."-next",x+w-68,y+7,49,44,"›",nil,(page+1)*3>=#rows)
         end
-        local row_h=compact and 32 or 68
-        for i=1,3 do
+        local limit=compact and (low and 1 or high and 3 or 2) or 3
+        local row_h=compact and 96/limit or 68
+        for i=1,limit do
             local row=rows[page*3+i]
             if row then
-                local ry=y+(compact and 51 or 65)+(i-1)*row_h
+                local ry=y+(compact and 35+row_h/2 or 65)+(i-1)*row_h
                 local label=kind=="tools" and tool_name(row.tool) or row.model
                 rect(kind.."-dot-"..i,x+20,ry+7,8,8,p.colors[i],2)
-                text(kind.."-name-"..i,x+38,ry,w-194,28,clip(label,30),compact and 15 or 17)
-                text(kind.."-total-"..i,x+w-137,ry-1,117,30,number(row.totalTokens),compact and 16 or 20,p.fg,"right")
-                if not compact then
+                local size=compact and high and 15 or 17
+                text(kind.."-name-"..i,x+38,ry,w-194,28,clip(label,label and utf8.len(label)~=#label and 16 or 28),size)
+                text(kind.."-total-"..i,x+w-137,ry-1,117,30,number(row.totalTokens),compact and high and 16 or 20,p.fg,"right")
+                if not compact and not low and count(row.totalTokens) then
                     rect(kind.."-track-"..i,x+21,ry+36,w-42,4,p.track,2)
                     if s.total and s.total>0 then rect(kind.."-bar-"..i,x+21,ry+36,(w-42)*math.min(1,(row.totalTokens or 0)/s.total),4,p.colors[i],2) end
                 end
@@ -502,7 +627,8 @@ local function render(ctx)
             else values[i]=-1 end
         end
         if peak>0 then for i=1,len do if values[i]>0 then values[i]=values[i]/peak end end end
-        text("heat-peak",38,296,454,24,"峰值单日   "..number(known>0 and peak or nil),15,p.muted)
+        if not low then text("heat-peak",38,296,454,24,"峰值单日   "..number(known>0 and peak or nil),15,p.muted) end
+        if high and known>0 then text("heat-known",415,296,228,24,"已记录 "..known.." 天",15,p.muted,"right") end
         local hx,hy,hw,hh=62,336,580,83
         text("heat-mon",37,hy-2,22,18,"一",12,p.muted)
         text("heat-wed",37,hy+22,22,18,"三",12,p.muted)
@@ -555,11 +681,12 @@ local function render(ctx)
                 if win.status=="unlimited" then val="无限制"
                 elseif win.unit=="currency" and type(win.remaining)=="number" then val=(win.currency or "").." "..string.format("%.2f",win.remaining)
                 elseif win.unit=="count" and count(win.remaining) then val=number(win.remaining)..(count(win.limit) and (" / "..number(win.limit)) or "") end
-                text("quota-window-"..j,698,yy,145,22,clip(label,17),14,p.muted)
-                text("quota-value-"..j,842,yy-3,144,27,val,18,q.status=="stale" and p.muted or p.colors[3],"right")
+                local tone=(q.status~="ok" or win.status=="stale" or val=="—") and p.muted or pct and pct<=10 and p.colors[4] or p.colors[3]
+                text("quota-window-"..j,698,yy,133,22,clip(label,9),14,p.muted)
+                text("quota-value-"..j,832,yy-3,154,27,val,#val>14 and 15 or 18,tone,"right")
                 if pct then
                     rect("quota-track-"..j,698,yy+25,288,4,p.track,2)
-                    rect("quota-bar-"..j,698,yy+25,288*math.min(1,pct/100),4,q.status=="stale" and p.muted or p.colors[3],2)
+                    rect("quota-bar-"..j,698,yy+25,288*math.min(1,pct/100),4,tone,2)
                 end
                 local day,mins=date_time(win.resetAt,s.offset)
                 local note=day and ("重置 "..stamp(day,mins)) or win.status=="stale" and "上次快照" or nil
@@ -575,18 +702,20 @@ local function render(ctx)
         rect("quota-divider",698,471,288,1,p.line)
         local d,m=date_time(q.updatedAt,s.offset)
         local meta=source_names[q.source] or "额度快照"
-        if q.plan then meta=meta.." · "..clip(q.plan,14) end
-        text("quota-meta",698,478,#wins>2 and 187 or 288,20,meta,12,p.muted)
-        if d then text("quota-updated",698,499,183,19,"更新 "..stamp(d,m),12,p.muted) end
+        if high and q.plan then meta=meta.." · "..clip(q.plan,14) end
+        if not low then text("quota-meta",698,478,#wins>2 and 187 or 288,20,meta,12,p.muted) end
+        if d and (high or q.status=="stale") then text("quota-updated",698,499,183,19,"更新 "..stamp(d,m),12,p.muted) end
         if #wins>2 then button("quota-windows",887,476,99,44,"更多 "..(page+1).."/"..math.ceil(#wins/2)) end
     end
     local function overview()
         panel("total",18,72,988,158)
         text("usage-heading",38,88,260,24,"总 Token",16,p.muted)
         text("usage-total",36,112,285,66,number(s.total),47)
-        text("usage-period",39,187,282,28,(s.days==1 and "今日" or "近 "..s.days.." 天").." · "..s.coverage,14,p.muted)
+        local range=s.days==1 and "今日" or "近 "..s.days.." 天"
+        if high and s.first and s.last then range=short(s.first).." – "..short(s.last) end
+        text("usage-period",39,187,282,28,range.." · "..s.coverage,14,p.muted)
         rect("total-divider",326,93,1,113,p.line)
-        columns(352,94,642,26);composition(352,154,630,7)
+        columns(352,low and 111 or 94,642,26);composition(352,low and 177 or 154,630,7)
         local rate=s.u.rate
         local now=ctx.epochSeconds or 0
         local age=rate and type(rate.updatedAtEpoch)=="number" and now-rate.updatedAtEpoch
@@ -599,9 +728,11 @@ local function render(ctx)
                 if type(row)=="table" and count(row[1]) and row[1]>now-60 and row[1]<=now then tpm=tpm+(count(row[3]) or 0) end
             end
         end
-        text("rate-value",352,183,225,25,"实时输出  "..number(tpm).." TPM",14,p.muted)
-        text("usage-requests",562,183,180,25,"请求  "..number(s.requests),14,p.muted,"center")
-        text("usage-average",746,183,236,25,"日均  "..number(s.average),14,p.muted,"right")
+        if not low then
+            text("rate-value",352,183,208,25,"实时输出  "..number(tpm).." TPM",14,p.muted)
+            if high then text("usage-requests",562,183,180,25,"请求  "..number(s.requests),14,p.muted,"center") end
+            if not DSC or DSC.field(ctx,2) then text("usage-average",746,183,236,25,"日均  "..number(s.average),14,averageInk or p.muted,"right") end
+        end
         activity();quota()
         ranking("tools",18,542,488,153,true);ranking("models",518,542,488,153,true)
     end
@@ -666,7 +797,7 @@ local function render(ctx)
             text(id.."-tool",166,yy,288,24,clip(vals[2],25),size,head and p.muted or p.fg)
             text(id.."-tokens",457,yy,188,24,vals[3],size,head and p.muted or p.fg,"right")
             text(id.."-cost",650,yy,167,24,vals[4],size,p.muted,"right")
-            text(id.."-delta",822,yy,160,24,vals[5],size,head and p.muted or (vals[5]:sub(1,1)=="+" and p.colors[3] or p.muted),"right")
+            if high then text(id.."-delta",822,yy,160,24,vals[5],size,head and p.muted or (vals[5]:sub(1,1)=="+" and p.colors[3] or p.muted),"right") end
         end
         cells("day-head",512,{"日期","主要工具","Token","成本 · USD","较前一日"},14,true)
         rect("daily-rule",39,539,946,1,p.line)
@@ -698,8 +829,8 @@ local function render(ctx)
                 rect("source-dot-"..j,40,yy+10,9,9,q.status=="ok" and p.colors[3] or q.status=="error" and p.colors[4] or p.muted,4)
                 text("source-name-"..j,60,yy,229,31,clip(label,20),19)
                 local meta=q.source=="none" and "额度" or (source_names[q.source] or "额度快照")
-                if q.plan then meta=meta.." · "..clip(q.plan,16) end
-                text("source-origin-"..j,60,yy+34,308,22,meta,14,p.muted)
+                if high and q.plan then meta=meta.." · "..clip(q.plan,16) end
+                if not low then text("source-origin-"..j,60,yy+34,308,22,meta,14,p.muted) end
                 text("source-status-"..j,291,yy+4,164,30,statuses[q.status] or "状态未知",16,q.status=="ok" and p.colors[3] or p.muted,"right")
                 text("source-more-"..j,458,yy+1,23,28,"›",19,p.muted,"right")
                 rect("source-rule-"..j,40,yy+70,440,1,p.line)
@@ -732,7 +863,12 @@ local function on_event(ctx,event)
         end
     end
     if event.type=="set_period" then return range(event.days) end
-    if event.type=="click" or (event.type=="rotate" and math.abs(event.delta or 0)%2==1) then return range(period(state)==30 and 7 or 30) end
+    if event.type=="click" or event.type=="rotate" then
+        local step=event.type=="click" and 1 or math.tointeger(event.delta or 0)
+        if not step or step%3==0 then return nil end
+        local at=({[1]=1,[7]=2,[30]=3})[period(state)] or 3
+        return range(ranges[(at-1+step)%3+1])
+    end
     if event.type~="action" then return nil end
     if id:sub(1,7)=="period-" then return range(tonumber(id:sub(8))) end
     for _,section in ipairs({"overview","trends","sources"}) do
@@ -808,4 +944,6 @@ local function portrait(ctx,n,x,y)
         return 0,170,1
     end
 end
-return {render=portrait_page(render,portrait),on_event=on_event}
+local entry={render=portrait_page(render,portrait),on_event=on_event}
+if DSC then return DSC.bind("ai-usage",entry) end
+return entry

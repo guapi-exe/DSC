@@ -15,10 +15,32 @@ use std::{
 
 pub fn render(
     source: &str,
+    context: serde_json::Value,
+    event: Option<&CardEvent>,
+) -> Result<(CardScene, Option<Object>)> {
+    render_chunk(source, context, event).map_err(|e| crate::card_modules::locate_error(source, e))
+}
+
+// A card must opt in; older scripts may compare the independent per-period histories.
+fn project_usage_history(source: &str, ctx: &mut serde_json::Value) {
+    if source.lines().next()!=Some("-- dsc-feed: usage-history-v1") { return; }
+    let Some(usage)=ctx.pointer_mut("/data/usage").and_then(|v| v.as_object_mut()) else {return};
+    if !usage.get("history").and_then(|v| v["daily"].as_array()).is_some_and(|v|!v.is_empty()){return;}
+    usage.remove("daily");
+    if let Some(periods)=usage.get_mut("windows").and_then(|v|v.as_array_mut()){
+        for period in periods {
+            if let Some(row)=period.as_object_mut(){row.remove("daily");}
+        }
+    }
+}
+
+fn render_chunk(
+    source: &str,
     mut context: serde_json::Value,
     event: Option<&CardEvent>,
 ) -> Result<(CardScene, Option<Object>)> {
     validate_source(source)?;
+    project_usage_history(source,&mut context);
     normalize_json_numbers(&mut context);
     let lua = Lua::new_with(
         StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
@@ -64,6 +86,11 @@ pub fn render(
         },
     )
     .map_err(|e| e.to_string())?;
+    if source.contains("DSC.") {
+        let kit: Table = lua.load(include_str!("../../../protocol/card-kit.lua"))
+            .set_name("card-kit.lua").set_mode(ChunkMode::Text).eval().map_err(lua_error)?;
+        lua.globals().set("DSC",kit).map_err(lua_error)?;
+    }
     let module: Table = lua
         .load(source)
         .set_name("card.lua")
@@ -167,6 +194,7 @@ pub fn render(
             }
         }
     }
+    if scene.data_status.is_none() { scene.data_status=Some("ready".into()); }
     validate_scene(&scene)?;
     if scene.width != context["width"].as_u64().unwrap_or(0) as u32
         || scene.height != context["height"].as_u64().unwrap_or(0) as u32
@@ -268,6 +296,9 @@ fn lua_error(error: mlua::Error) -> String {
     error.to_string().chars().take(1000).collect()
 }
 pub fn validate_scene(scene: &CardScene) -> Result<()> {
+    if scene.data_status.as_deref().is_some_and(|s| !matches!(s,"loading"|"ready"|"cached"|"stale"|"offline"|"error"|"unconfigured")) {
+        return Err("未知卡片状态".into());
+    }
     if !(64..=2048).contains(&scene.width)
         || !(64..=2048).contains(&scene.height)
         || !color(&scene.background)
@@ -278,33 +309,57 @@ pub fn validate_scene(scene: &CardScene) -> Result<()> {
     let mut ids = HashSet::new();
     if scene.actions.len()>64 {return Err("场景最多包含 64 个交互热区".into());}
     let mut action_ids=HashSet::new();
-    for a in &scene.actions {
+    if let Some(s) = &scene.scroll {
+        if !(2..=48).contains(&s.key.len()) || !s.key.starts_with(|c: char| c.is_ascii_lowercase()) ||
+            !s.key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') ||
+            s.height < 1 || s.height > scene.height || s.top > scene.height - s.height ||
+            s.extent <= s.height || s.extent > 1_048_576 || s.min_offset > s.offset ||
+            s.offset > s.max_offset || s.max_offset > s.extent - s.height ||
+            s.node_start >= s.node_end || s.node_end > scene.nodes.len() ||
+            s.action_start > s.action_end || s.action_end > scene.actions.len() {
+            return Err("卡片滚动区域无效".into());
+        }
+    }
+    for (index,a) in scene.actions.iter().enumerate() {
+        let moving=scene.scroll.as_ref().is_some_and(|s| (s.action_start..s.action_end).contains(&index));
         if a.notes.as_ref().is_some_and(|v|!v.is_object()||a.navigation.is_some()||a.clock.is_some()||v.to_string().len()>16384){return Err("便签操作格式无效".into());}
         if a.clock.as_ref().is_some_and(|v|!v.is_object()||a.navigation.is_some()||v.to_string().len()>16384){return Err("时钟操作格式无效".into());}
         if a.printer.as_ref().is_some_and(|v|!v.is_object()||a.navigation.is_some()||a.clock.is_some()||a.notes.is_some()||v.get("secret").is_some()||v.to_string().len()>16384){return Err("打印机操作格式无效".into());}
         if a.id.is_empty()||a.id.len()>64||!action_ids.insert(&a.id)||
             [a.x,a.y,a.width,a.height].iter().any(|v|!v.is_finite())||
-            a.x<0.||a.y<0.||a.width<1.||a.height<1.||a.x+a.width>scene.width as f64||a.y+a.height>scene.height as f64||
+            a.x<0.||a.width<1.||a.height<1.||a.height>scene.height as f64||a.x+a.width>scene.width as f64||
+            (if moving {a.y < -4096. || a.y+a.height>8192. || a.tab_selected.is_some() || a.navigation.is_some()}
+             else {a.y<0.||a.y+a.height>scene.height as f64})||
             a.navigation.as_deref().is_some_and(|v|v!="home") {
             return Err("卡片交互热区无效或重复".into());
         }
     }
     let mut moving_selectors=0;
+    let mut avatars=0;
     for n in &scene.nodes {
         if let Some(motion)=&n.motion {
             moving_selectors+=1;
             if !["selection","action-focus"].contains(&motion.as_str())||n.kind!="rect"||moving_selectors>12 {return Err("选择动画仅支持最多 12 个矩形滑块".into());}
         }
         if n.focus_inset.is_some_and(|v|!v.is_finite()||!(0.0..=64.0).contains(&v)||n.motion.as_deref()!=Some("action-focus")){return Err("焦点缩进无效".into());}
+        if n.centered.is_some() && n.kind != "bars" {
+            return Err("仅柱状图支持居中绘制".into());
+        }
+        if n.knob_radius.is_some_and(|v| n.kind != "progress" || !v.is_finite() || !(0.0..=64.0).contains(&v)) {
+            return Err("进度条滑块半径无效".into());
+        }
+        if n.revision.is_some() && (n.kind != "rect" || n.id != "music-cover") {
+            return Err("封面版本仅适用于音乐封面矩形".into());
+        }
         if n.id.is_empty()
             || n.id.len() > 64
             || !ids.insert(&n.id)
-            || !["text", "rect", "line", "progress", "sparkline", "bars", "icon", "heatmap", "usage-chart"].contains(&n.kind.as_str())
+            || !["text", "rect", "line", "progress", "sparkline", "bars", "icon", "avatar", "heatmap", "usage-chart"].contains(&n.kind.as_str())
         {
             return Err("节点 ID 或类型无效".into());
         }
-        if n.kind == "icon" && !["monitor", "copy", "wifi", "sun", "volume-2", "moon", "settings", "x", "chevron-left", "clock", "hourglass", "timer", "alarm-clock", "cpu", "memory-stick", "thermometer", "activity", "network", "file-text", "square-check", "timer-reset", "minus", "plus", "circle-play", "gpu", "fan", "arrow-down", "arrow-up", "map-pin", "chevron-right", "chevron-down", "refresh-cw", "wind", "droplet", "waves", "thermometer-sun", "cloud", "cloud-sun", "cloud-moon", "cloud-rain", "cloud-snow", "cloud-fog", "cloud-lightning", "cloud-rain-wind", "sunrise", "sunset", "gauge", "eye", "search", "check", "delete", "locate-fixed", "umbrella", "navigation-2", "wx-coast"].contains(&n.icon.as_deref().unwrap_or("")) {
-            return Err("未知内置 SVG 图标".into());
+        if n.kind == "icon" && !["monitor", "github", "git-merge", "git-pull-request", "git-commit-horizontal", "git-branch", "git-fork", "star", "book-marked", "circle-dot", "message-square", "package", "server", "hard-drive", "lightbulb", "house", "plug", "door-open", "pin", "layers", "bell", "power", "calendar-days", "circle-alert", "wifi-off", "printer-3d", "copy", "wifi", "sun", "volume-2", "moon", "settings", "x", "chevron-left", "clock", "hourglass", "timer", "alarm-clock", "cpu", "memory-stick", "thermometer", "activity", "network", "file-text", "square-check", "timer-reset", "minus", "plus", "circle-play", "fan", "gpu", "arrow-down", "arrow-up", "map-pin", "chevron-right", "chevron-down", "refresh-cw", "wind", "droplet", "waves", "thermometer-sun", "cloud", "cloud-sun", "cloud-moon", "cloud-rain", "cloud-snow", "cloud-fog", "cloud-lightning", "cloud-rain-wind", "sunrise", "sunset", "gauge", "eye", "search", "check", "delete", "locate-fixed", "umbrella", "navigation-2", "pause", "list", "layout-grid", "maximize", "minimize", "volume-x", "gamepad-2", "library", "play", "heart", "info", "history", "trophy", "shuffle", "music", "skip-back", "skip-forward", "disc-3", "repeat", "repeat-1", "wx-coast"].contains(&n.icon.as_deref().unwrap_or("")) {
+            return Err(format!("未知内置 SVG 图标：{}", n.icon.as_deref().unwrap_or("")));
         }
         if n.range_min.is_some() || n.range_max.is_some() {
             match (n.range_min, n.range_max) {
@@ -350,6 +405,12 @@ pub fn validate_scene(scene: &CardScene) -> Result<()> {
             .is_some_and(|v| v.len() > 512 || v.iter().any(|v| !v.is_finite() || v.abs() > 1e15))
         {
             return Err("图表数据无效".into());
+        }
+        if n.kind == "avatar" {
+            avatars += 1;
+            if avatars > 4 || !n.palette.as_ref().is_some_and(|p| p.len()==4 && p.iter().all(|s| s.len()==4096 && s.bytes().all(|b| b.is_ascii_hexdigit()))) {
+                return Err("头像数据无效".into());
+            }
         }
         if n.kind=="heatmap" {
             let v=n.values.as_deref().unwrap_or(&[]);
@@ -418,6 +479,85 @@ mod tests {
         }
     }
     #[test]
+    fn music_playback_preserves_meter_alignment_seek_knob_and_cover_revision() {
+        let source = include_str!("../../../cards/music/card.lua");
+        let context = serde_json::json!({
+            "width":1024, "height":768, "surface":"detail", "theme":"dark",
+            "state":{}, "settings":{}, "data":{}, "focused":true,
+            "music":{"connected":true, "title":"Test", "playing":true, "seek":true,
+                     "positionMs":2500, "durationMs":10000, "artRevision":42,
+                     "levels":[[255],[128]]}
+        });
+        let mut scene = render(source, context, None).unwrap().0;
+        let nodes = serde_json::to_value(&scene.nodes).unwrap();
+        let node = |id: &str| nodes.as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        assert_eq!(node("level-L")["centered"], true);
+        assert_eq!(node("level-L")["values"][23], 1.0);
+        assert_eq!(node("level-R")["centered"], true);
+        assert_eq!(node("track")["knobRadius"], 7.0);
+        assert_eq!(node("track")["value"], 0.25);
+        assert_eq!(node("music-cover")["revision"], 42);
+        assert!(scene.actions.iter().any(|a| a.id == "seek"));
+        scene.nodes.iter_mut().find(|n| n.id == "track").unwrap().knob_radius = Some(-1.0);
+        assert!(validate_scene(&scene).is_err());
+    }
+    #[test]
+    fn usage_history_projection_requires_opt_in_and_preserves_legacy_days() {
+        let original=serde_json::json!({"data":{"usage":{
+            "history":{"daily":[{"totalTokens":17}]},"daily":[8],
+            "windows":[{"daily":[9],"totalTokens":11}],"quotas":[{"daily":[5]}]
+        }}});
+        let script="-- dsc-feed: usage-history-v1\nreturn {}";
+        let mut projected=original.clone();
+        project_usage_history("return {}",&mut projected);
+        assert_eq!(projected,original);
+        project_usage_history(script,&mut projected);
+        assert!(projected.pointer("/data/usage/daily").is_none());
+        assert!(projected.pointer("/data/usage/windows/0/daily").is_none());
+        for key in ["/data/usage/history","/data/usage/quotas","/data/usage/windows/0/totalTokens"]{
+            assert_eq!(projected.pointer(key),original.pointer(key));
+        }
+        for missing in [serde_json::json!(null),serde_json::json!({"daily":[]})] {
+            let mut legacy=original.clone();legacy["data"]["usage"]["history"]=missing;
+            let expected=legacy.clone();project_usage_history(script,&mut legacy);assert_eq!(legacy,expected);
+        }
+    }
+    #[test]
+    fn card_kit_covers_slot_shapes_and_data_states() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../");
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(temp.path(), &root.join("cards")).unwrap();
+        let mut app = store.persisted.state.clone();
+        let states = ["loading", "ready", "cached", "stale", "offline", "error", "unconfigured"];
+        let slots = [(471,245), (548,322), (956,245), (471,525), (471,819), (956,508), (1536,2048), (1024,768), (768,1024)];
+        for &id in crate::store::BUILTINS {
+            let card = app.cards.iter().find(|c| c.manifest.id == id).unwrap();
+            let density = card.manifest.settings.iter().find(|v| v.key == "dscDensity")
+                .unwrap_or_else(|| panic!("{id}: no information density setting"));
+            assert_eq!(density.default.as_ref().and_then(|v| v.as_str()), Some("detailed"), "{id}");
+            assert_eq!(card.settings["dscDensity"], "detailed", "{id}");
+            for surface in ["preview", "detail"] {
+                assert!(card.manifest.surfaces.iter().any(|s| s == surface), "{id}: {surface}");
+            }
+            for (i, (w, h)) in slots.into_iter().enumerate() {
+                let state = states[i % states.len()];
+                for density in ["compact", "standard", "detailed"] {
+                    app.data.card_status.insert(id.to_owned(), state.to_owned());
+                    let mut context = crate::model::card_context(&app, card, Object::new(), w, h);
+                    context["settings"]["dscDensity"] = serde_json::json!(density);
+                    let detail = i >= 7;
+                    context["surface"] = serde_json::json!(if detail { "detail" } else { "preview" });
+                    context["focused"] = serde_json::json!(detail);
+                    assert_eq!(context["data"]["cardStatus"], serde_json::json!({(id): state}));
+                    let scene = render(card.source.as_ref().unwrap(), context, None)
+                        .unwrap_or_else(|e| panic!("{id} {w}x{h} {density}: {e}" )).0;
+                    assert_eq!(scene.data_status.as_deref(), Some(state), "{id} {density}");
+                    assert!(!scene.nodes.is_empty() && scene.nodes.len() <= (if detail { 256 } else { 48 }), "{id} {w}x{h} {density}: {} nodes", scene.nodes.len());
+                }
+            }
+        }
+    }
+    #[test]
     fn computer_layout_handles_legacy_missing_and_irregular_gpu_samples() {
         let source = include_str!("../../../cards/pc-monitor/card.lua");
         for (w, h, surface) in [(942,490,"preview"), (1912,490,"preview"), (2048,1536,"detail"), (1536,2048,"detail")] {
@@ -427,7 +567,8 @@ mod tests {
             ctx["computer"]=serde_json::json!({"cpuPercent":0,"cpuHistory":[15,0],"memoryUsedMiB":0,"memoryTotalMiB":32000,"rxBps":0,"txBps":null,"txHistory":[],"memoryHistory":[1,0],"rxHistory":[29,0]});
             let basic=render(source,ctx.clone(),None).unwrap().0;
             assert!(!basic.nodes.iter().any(|n|n.id=="value-gpu"));
-            assert!(basic.nodes.iter().any(|n|n.id=="value-cpu" && n.text.as_deref()==Some("0%")));
+            let value=|id:&str|basic.nodes.iter().find(|n|n.id==id).and_then(|n|n.text.as_deref()).unwrap_or("");
+            assert_eq!(format!("{}{}",value("value-cpu"),value("value-cpu-unit")),"0%");
             assert!(basic.nodes.iter().any(|n|n.id=="value-tx" && n.text.as_deref()==Some("—")));
             ctx["theme"]=serde_json::json!("dark");
             ctx["computer"]["gpuPercent"]=serde_json::json!(100);
@@ -456,6 +597,27 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn calendar_stays_on_local_date_and_preserves_end_of_month() {
+        let source = include_str!("../../../cards/calendar/card.lua");
+        let mut ctx = serde_json::json!({"now":"2024-01-31T23:50:00-08:00", "width":1024,
+            "height":768,"theme":"dark","surface":"detail","focused":true,"settings":{},"state":{}});
+        for (id, expected) in [("next", "2024-02-29"), ("next", "2024-03-31"),
+                               ("previous", "2024-02-29"), ("day-2024-02-10", "2024-02-10"),
+                               ("pin", "2024-02-10")] {
+            let event: crate::model::CardEvent = serde_json::from_value(serde_json::json!({"type":"action","id":id})).unwrap();
+            let (scene,state) = render(source,ctx.clone(),Some(&event)).unwrap();
+            assert!(scene.actions.iter().any(|a|a.id==format!("day-{expected}")));
+            ctx["state"]=serde_json::Value::Object(state.unwrap());
+            assert_eq!(ctx["state"]["selected"],expected);
+        }
+        assert_eq!(ctx["state"]["pinned"],"2024-02-10");
+        ctx["now"]=serde_json::json!("2024-02-01T00:05:00-08:00");
+        ctx["surface"]=serde_json::json!("preview");
+        let (scene,_) = render(source,ctx,None).unwrap();
+        assert!(scene.nodes.iter().any(|n|n.id=="remaining" && n.text.as_deref()==Some("还有 9 天")));
+    }
+
     #[test]
     fn optional_event_delta_is_lua_nil() {
         let source="return {on_event=function(c,e) return {delta=e.delta or 0} end,render=function(c) return {width=c.width,height=c.height,background='#000000',nodes={}} end}";

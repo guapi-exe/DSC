@@ -1,0 +1,139 @@
+name: DSC signing check
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable version (e.g. v1.0.0). Submits the app and DMG to Apple. Does not publish.'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: dsc-signing-check
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - id: version
+        env:
+          PROPOSED_TAG: ${{ inputs.version }}
+        run: GITHUB_REF_NAME="$PROPOSED_TAG" node scripts/sign-android.mjs version >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: plan
+    name: Verify ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, platform: darwin-aarch64 }
+          - { runner: macos-15-intel, platform: darwin-x86_64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 140
+    env:
+      CARGO_INCREMENTAL: '0'
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      DSC_CHECK_TAG: v${{ needs.plan.outputs.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - name: Check release tooling
+        run: node --test scripts/release.test.mjs scripts/platform-signing.test.mjs
+      - name: Build and verify the macOS sender from this checkout
+        run: bash scripts/build-unix-streaming.sh ${{ matrix.platform }}
+      - name: Build the release binary
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+          DSC_FIRMWARE_CATALOG_URL: ${{ vars.DSC_FIRMWARE_CATALOG_URL }}
+          DSC_FIRMWARE_PUBLIC_KEY: ${{ vars.DSC_FIRMWARE_PUBLIC_KEY }}
+        run: |
+          GITHUB_REF_NAME="$DSC_CHECK_TAG" node scripts/release.mjs prepare
+          cd desktop
+          npm run tauri -- build --ci --no-bundle -- --locked
+      - name: Verify Developer ID, Apple notarization and Gatekeeper
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: GITHUB_REF_NAME="$DSC_CHECK_TAG" node scripts/sign-macos.mjs
+      - name: Verify the signed sender in the final packages
+        run: python -B scripts/verify-unix-streaming.py installers --platform ${{ matrix.platform }}
+      - name: Check release packaging without uploading
+        run: |
+          GITHUB_REF_NAME="$DSC_CHECK_TAG" node scripts/release.mjs collect ${{ matrix.platform }} artifacts
+          echo "$DSC_CHECK_TAG · ${{ matrix.platform }} · Developer ID, notarization, Gatekeeper and packaging passed." >> "$GITHUB_STEP_SUMMARY"
+
+  android:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      DSC_CHECK_TAG: v${{ needs.plan.outputs.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.2'
+          cache: false
+      - run: sdkmanager 'build-tools;36.0.0'
+      - name: Test and build unsigned universal APK
+        working-directory: mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+          flutter build apk --release --no-pub --build-name "${{ needs.plan.outputs.name }}" --build-number "${{ needs.plan.outputs.code }}"
+      - name: Sign and verify Android package
+        env:
+          DSC_ANDROID_KEYSTORE_BASE64: ${{ secrets.DSC_ANDROID_KEYSTORE_BASE64 }}
+          DSC_ANDROID_STORE_PASSWORD: ${{ secrets.DSC_ANDROID_STORE_PASSWORD }}
+          DSC_ANDROID_KEY_ALIAS: ${{ secrets.DSC_ANDROID_KEY_ALIAS }}
+          DSC_ANDROID_KEY_PASSWORD: ${{ secrets.DSC_ANDROID_KEY_PASSWORD }}
+          DSC_ANDROID_CERT_SHA256: ${{ vars.DSC_ANDROID_CERT_SHA256 }}
+        run: |
+          GITHUB_REF_NAME="$DSC_CHECK_TAG" node scripts/sign-android.mjs sign
+          echo "$DSC_CHECK_TAG · Android · release package ID, version, ABI, alignment and signer pin passed." >> "$GITHUB_STEP_SUMMARY"

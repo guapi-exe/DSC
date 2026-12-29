@@ -85,3 +85,31 @@ main:has(.demo-banner) .console-workspace { height:calc(100dvh - 226px); }
 .desk-firmware-source .device-tool-header:last-child { margin-bottom:0; }
 .desk-firmware-source code,.desk-disclosure code { user-select:all; overflow-wrap:anywhere; }
 .desk-firmware-source input[type=password] { width:min(260px,100%); }
+
+/* Keep route selection local to the connection sheet, not the transport chooser. */
+.device-link-modal .device-connect { grid-template-columns:minmax(0,1fr); gap:16px; }
+.device-paths { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:4px; border-radius:10px; background:var(--soft); }
+.device-paths button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:35px; border:none; border-radius:7px; color:var(--muted); background:transparent; font-size:14px; }
+.device-paths button[aria-pressed=true] { background:var(--panel); font-weight:600; color:var(--ink); box-shadow:0 1px 3px rgb(0 0 0 / 9%); }
+.device-paths button:hover { color:var(--ink); }
+.device-lan-list,.device-direct-guide { display:grid; gap:16px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.device-direct-guide ol { margin:0; padding:0; list-style:none; }
+.device-direct-guide li { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; padding:14px 4px; }
+.device-direct-guide li:first-child { padding-top:6px; }
+.device-direct-guide li:last-child { padding-bottom:2px; }
+.device-direct-guide li + li { border-top:1px solid var(--border); }
+.device-direct-guide li svg { color:var(--muted); width:20px; height:20px; stroke-width:1.7; }
+.device-direct-guide strong { color:var(--ink); font-size:14px; line-height:1.45; font-weight:600; }
+.device-direct-guide p,.device-path-note { color:var(--muted); font-size:13px; line-height:1.6; margin:3px 0 0; }
+.device-path-note { display:flex; align-items:center; gap:9px; background:var(--soft); border-radius:8px; padding:10px 12px; }
+.device-path-note svg { flex:none; }
+.device-direct-guide .button.primary { min-height:40px; }
+.device-link-modal .device-pair { text-align:center; justify-items:center; gap:14px; }
+.device-link-modal .device-pair .field-label { align-items:center; justify-items:center; gap:14px; }
+.device-link-modal .device-pair .device-code { font-size:26px; min-height:52px; letter-spacing:.38em; padding-left:calc(8px + .38em); }
+.device-link-modal .device-pair .modal-actions { display:flex; justify-content:space-between; width:100%; flex-wrap:wrap; margin-top:10px; }
+.device-link-modal .inline-error { margin:0; overflow-wrap:anywhere; }
+@media(prefers-reduced-motion:no-preference){
+  .device-direct-guide,.device-lan-list,.device-pair { animation:device-path-in 150ms ease-out; }
+  @keyframes device-path-in { from { opacity:0;transform:translateY(3px); } }
+}

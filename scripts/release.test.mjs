@@ -35,11 +35,15 @@ for(const signed of [true,false]) test('matrix release; signed = '+signed,t=>{
     writeFileSync(path,file);
     if(signed && !/\.(dmg|deb)$/.test(file)) writeFileSync(path+'.sig','A'.repeat(96));
   }
+  if (signed) {
+    assert.notEqual(run('aggregate','out').status,0,'stable tag requires the Android package');
+    writeFileSync(join(base,'out',`DSC-${v}-android-universal.apk`),'signed-apk-fixture');
+  }
   const result=run('aggregate','out');
   assert.equal(result.status,0,result.stderr);
   assert.equal(read('out/DSC-USB.html'),read('tools/DSC-USB.html'));
   assert.match(read('out/SHA256SUMS'),/^[a-f0-9]{64}  DSC-USB\.html$/m);
-  assert.equal(read('out/SHA256SUMS').trim().split('\n').length,signed?13:6);
+  assert.equal(read('out/SHA256SUMS').trim().split('\n').length,signed?14:6);
   if(signed){
     const feed=JSON.parse(read('out/latest.json'));
     assert.equal(Object.keys(feed.platforms).length,4);

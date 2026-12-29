@@ -63,6 +63,10 @@ pub struct DisplayRuntimeState {
     pub reason: String,
     pub effective_brightness: f64,
     pub target_brightness: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness_cap: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_reason: Option<String>,
     pub idle_seconds: f64,
     #[serde(default)]
     pub idle_phase: Option<String>,

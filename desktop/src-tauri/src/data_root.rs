@@ -1,6 +1,22 @@
 use crate::model::Result;
 use std::path::PathBuf;
 
+/// Paths persisted outside this process must survive an AppImage unmount.
+/// An ordinary executable may inherit APPIMAGE from its parent.
+pub(crate) fn launch_executable() -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if matches!(
+        tauri::utils::platform::bundle_type(),
+        Some(tauri::utils::config::BundleType::AppImage)
+    ) {
+        return std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.is_file())
+            .ok_or_else(|| "请从已保存的 DSC AppImage 重新打开应用".into());
+    }
+    std::env::current_exe().map_err(|e| e.to_string())
+}
+
 pub fn override_dir() -> Option<PathBuf> {
     choose_override(
         std::env::var_os("DSC_DATA_DIR"),

@@ -140,14 +140,21 @@ void main() {
           'videoHeight': 2048,
           'codec': 'h265',
           'presented': 11,
+          'activeWidth': 912,
+          'activeHeight': 2048,
+          'viewMode': 0,
         };
         await t.pump(const Duration(seconds: 2));
         await t.pumpAndSettle();
         expect(find.text('928 × 2048'), findsOneWidget);
+        expect(find.text('912 × 2048'), findsOneWidget);
+        expect(find.text('自动去黑边'), findsOneWidget);
         d.offline = true;
         await t.pump(const Duration(seconds: 2));
         await t.pumpAndSettle();
         expect(find.text('928 × 2048'), findsNothing);
+        expect(find.text('912 × 2048'), findsNothing);
+        expect(find.text('自动去黑边'), findsNothing);
         expect(find.text('连接中断'), findsOneWidget);
         d.offline = false;
         d.state = {'available': true, 'h264': true};
@@ -259,9 +266,14 @@ void main() {
         'miracastState': 'stream',
         'miracastSelectedFps': 60,
         'miracastDisplayFps': 55,
+        'videoWidth': 1920,
+        'videoHeight': 1080,
+        'miracastActiveWidth': 480,
+        'miracastActiveHeight': 1080,
       };
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
+      expect(find.text('480 × 1080'), findsOneWidget);
       expect(find.text('55 FPS'), findsOneWidget);
       expect(find.text('60 FPS'), findsOneWidget);
       await t.pumpWidget(const SizedBox());

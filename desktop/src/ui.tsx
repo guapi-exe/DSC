@@ -1,13 +1,15 @@
 import { Printer3D } from './Printer3D';
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Activity, CloudSun, Monitor, AudioLines, ChartNoAxesCombined, Clock3, Cpu, FileCode2, MessageSquareText, Gauge, StickyNote, TrendingUp, X } from 'lucide-react';
+import { Github, Server, House, Layers, CalendarDays, Music, Activity, CloudSun, Monitor, AudioLines, ChartNoAxesCombined, Clock3, Cpu, FileCode2, MessageSquareText, Gauge, StickyNote, TrendingUp, X } from 'lucide-react';
 import type { InstalledCard } from './types';
 
 export function CardIcon({ card, size = 21 }: { card: InstalledCard; size?: number }) {
-  const icons: Record<string, typeof Clock3> = { clock: Clock3, 'ai-usage': ChartNoAxesCombined, conversations: MessageSquareText, stocks: TrendingUp, audio: AudioLines, system: Cpu, 'pc-monitor': Monitor, notes: StickyNote, printers: Printer3D, weather: CloudSun };
+  const icons: Record<string, typeof Clock3> = { github: Github, servers: Server, 'smart-home': House, 'smart-slot': Layers, music: Music, clock: Clock3, calendar: CalendarDays, 'ai-usage': ChartNoAxesCombined, conversations: MessageSquareText, stocks: TrendingUp, audio: AudioLines, system: Cpu, 'pc-monitor': Monitor, notes: StickyNote, printers: Printer3D, weather: CloudSun };
   const categoryIcons: Record<string, typeof Clock3> = { utility: Activity, ai: Gauge, finance: TrendingUp, audio: AudioLines, custom: FileCode2 };
-  const Icon = icons[card.manifest.id] || categoryIcons[card.manifest.category] || FileCode2;
+  const custom: Record<string, typeof Clock3> = {activity: Activity, 'chart-column': ChartNoAxesCombined, 'calendar-days': CalendarDays, layers: Layers};
+  const {id,icon,category}=card.manifest;
+  const Icon=(Object.hasOwn(icons,id)&&icons[id]) || (category==='custom'&&Object.hasOwn(custom,icon)&&custom[icon]) || categoryIcons[category] || FileCode2;
   return <span className="card-icon"><Icon size={size} strokeWidth={1.65} /></span>;
 }
 

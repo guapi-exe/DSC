@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "pc-monitor",
   "name": "电脑性能",
-  "version": "1.3.0",
+  "version": "1.4.2",
   "description": "同屏查看电脑负载、温度、风扇、内存、磁盘和网速，按可用传感器自动排布。",
   "author": "DSC",
   "category": "utility",
@@ -51,6 +51,182 @@
       "label": "显示硬件型号",
       "type": "boolean",
       "default": true
+    },
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "首要指标",
+      "type": "select",
+      "options": [
+        "last",
+        "cpu",
+        "gpu",
+        "memory",
+        "network"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "显卡负载",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "内存占用",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "网络速率",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "CPU 负载",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField5",
+      "label": "CPU 温度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscOrder",
+      "label": "指标顺序",
+      "type": "string",
+      "default": "4,1,2,3"
+    },
+    {
+      "key": "dscAccent4",
+      "label": "CPU 负载颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent1",
+      "label": "显卡负载颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent2",
+      "label": "内存占用颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent3",
+      "label": "网络速率颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscChart",
+      "label": "趋势图类型",
+      "type": "select",
+      "options": [
+        "auto",
+        "line",
+        "area"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
     }
   ]
 }

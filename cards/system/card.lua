@@ -170,7 +170,7 @@ local function draw_plot(d,points,metric,x,y,w,h,show_axis)
     local function segment()
         if #series>=2 then
             idx=idx+1
-            d.node({id="plot-"..idx,type="sparkline",x=x,y=y,width=w,height=h,values=series,xValues=xs,rangeMin=min,rangeMax=max,color=p.blue,strokeWidth=2})
+            d.node({id="plot-"..idx,type="sparkline",x=x,y=y,width=w,height=h,values=series,xValues=xs,rangeMin=min,rangeMax=max,color=d.plotInk or p.blue,strokeWidth=2})
         end
         series,xs={},{}
     end
@@ -186,6 +186,26 @@ local function render(ctx)
     local d=canvas(ctx);local p=d.p
     local s=ctx.data.system or {};local state=ctx.state or {}
     local values=resources(s)
+    local density=DSC and DSC.density and DSC.density(ctx) or (ctx.settings or {}).dscDensity or "detailed"
+    local compact,detailed=density=="compact",density=="detailed"
+    if d.small and DSC then
+        local byField={}
+        for i,m in ipairs(metrics) do
+            local field=i==1 and 4 or i-1
+            if DSC.field(ctx,field) then
+                local k=m[1];local a=values[k];local vs,xs,peak={},{},nil
+                for j,pt in ipairs(samples(s,k)) do
+                    vs[j]=pt.v;xs[j]=1-pt.age/60
+                    if not peak or pt.v>peak then peak=pt.v end
+                end
+                byField[field]={field=field,key=k,title=m[2],value=fmt(a,"%.0f"),unit=i==3 and "°C" or "%",series=vs,xs=xs,gap=3.001/60,
+                    peakLabel=peak and (fmt(peak,"%.0f")..(i==3 and "°C" or "%")),
+                    historyKey=i==1 and "plot" or nil,ratio=a and a/100,ink=({p.blue,p.green,p.amber})[i] or p.blue}
+            end
+        end
+        return DSC.dashboard(ctx,"cpu","设备状态",host(s),DSC.ordered(ctx,byField,{4,1,2}),
+            not compact and DSC.field(ctx,3) and "已运行  "..uptime(s.uptimeSeconds),DSC.field(ctx,5) and screen(s),nil,true)
+    end
     if d.small then
         d.text("card-title",22,14,300,36,"设备状态",25)
         if ctx.data.demo then d.text("demo",370,18,152,24,"示例数据",14,p.muted,"right") end
@@ -202,20 +222,23 @@ local function render(ctx)
     local section=state.section or "performance"
     if section~="connection" and section~="device" then section="performance" end
     d.header("设备状态")
+    if ctx.dscCaption and ctx.dscStatus~="ready" then d.text("card-status",380,23,220,25,ctx.dscCaption,16,p.muted) end
     if ctx.data.demo then d.text("demo",790,29,191,29,"示例数据",17,p.muted,"right") end
     d.box("header-rule",28,77,968,1,p.line)
     local storage=space(s.dataUsedMiB,s.dataTotalMiB)
     if section=="performance" then
         local selected=state.metric;local index=selected=="memory" and 2 or selected=="temperature" and 3 or 1
         local k=metrics[index][1]
+        d.plotInk=DSC and DSC.metricInk and (DSC.metricInk(ctx,index==1 and 4 or index-1) or DSC.ink(ctx,p.blue)) or p.blue
         d.box("metric-selection",28,107+(index-1)*91,244,82,p.select,11,"selection")
-        d.box("metric-indicator",28,116+(index-1)*91,4,64,p.blue,2,"selection")
+        d.box("metric-indicator",28,116+(index-1)*91,4,64,d.plotInk,2,"selection")
         for i,m in ipairs(metrics) do
             local y=107+(i-1)*91
             d.icon("icon-"..m[1],42,y+27,28,m[3])
-            d.text("label-"..m[1],87,y+(i==2 and 13 or 23),79,37,m[2],21)
+            local caption=detailed and i==2 and number(s.memoryTotalMb) and number(s.memoryUsedMb)
+            d.text("label-"..m[1],87,y+(caption and 13 or 23),79,37,m[2],21)
             d.text("metric-"..m[1],164,y+18,94,41,metric_value(m[1],values[m[1]]),26,p.fg,"right")
-            if i==2 and number(s.memoryTotalMb) and number(s.memoryUsedMb) then
+            if caption then
                 d.text("memory-caption",87,y+49,172,25,string.format("%.0f / %.0f MiB",s.memoryUsedMb,s.memoryTotalMb),15,p.muted)
             end
             d.action("select-"..m[1],28,y,244,82,m[2])
@@ -225,17 +248,20 @@ local function render(ctx)
         d.text("uptime-label",31,415,76,30,"已运行",18,p.muted)
         d.text("uptime",101,414,164,36,uptime(s.uptimeSeconds),21,p.fg,"right")
         d.text("metric-title",318,96,330,40,metrics[index][4],25)
-        d.text("window",807,98,180,30,"最近 60 秒",17,p.muted,"right")
+        local points=samples(s,k)
+        local window=detailed and #points>0 and ("最近 60 秒  ·  "..#points.." 个样本") or "最近 60 秒"
+        d.text("window",666,98,321,30,window,17,p.muted,"right")
         d.text("current",315,135,658,76,metric_value(k,values[k]),58)
-        local low,high,avg=draw_plot(d,samples(s,k),k,376,226,608,164,true)
-        d.text("axis-start",357,399,150,28,"60 秒前",15,p.muted)
-        d.text("axis-middle",602,399,156,28,"30 秒前",15,p.muted,"center")
-        d.text("axis-end",849,399,140,28,"现在",15,p.muted,"right")
+        local axis=compact and 478 or 399
+        local low,high,avg=draw_plot(d,points,k,376,226,608,axis-235,true)
+        d.text("axis-start",357,axis,150,28,"60 秒前",15,p.muted)
+        if not compact then d.text("axis-middle",602,axis,156,28,"30 秒前",15,p.muted,"center") end
+        d.text("axis-end",849,axis,140,28,"现在",15,p.muted,"right")
         local stats
         if k=="cpu" then stats={{"当前频率",number(s.cpuFrequencyMhz) and string.format("%.3f GHz",s.cpuFrequencyMhz/1000) or "—"},{"平均负载",metric_value(k,avg)},{"峰值负载",metric_value(k,high)}}
         elseif k=="memory" then stats={{"已用内存",fmt(s.memoryUsedMb,"%.0f MiB")},{"可用内存",number(s.memoryUsedMb) and number(s.memoryTotalMb) and fmt(math.max(0,s.memoryTotalMb-s.memoryUsedMb),"%.0f MiB") or "—"},{"内存总量",fmt(s.memoryTotalMb,"%.0f MiB")}}
         else stats={{"最低温度",metric_value(k,low)},{"平均温度",metric_value(k,avg)},{"最高温度",metric_value(k,high)}} end
-        for i,row in ipairs(stats) do local x=319+(i-1)*227
+        for i,row in ipairs(compact and {} or stats) do local x=319+(i-1)*227
             d.text("stat-label-"..i,x,444,220,28,row[1],17,p.muted)
             d.text("stat-"..i,x,473,220,36,row[2],25)
         end
@@ -244,20 +270,28 @@ local function render(ctx)
         local rows=section=="connection" and {{"电脑连接",host(s)},{"网络接口",network},{"网络名称",clip(s.networkName,30)},{"本机 IP",clip(s.ipAddress,42)},{"无线信号",fmt(s.wifiRssiDbm,"%.0f dBm")},{"USB 线缆",s.usbConnected==true and "已接入" or s.usbConnected==false and "未接入" or "—"}} or
             {{"屏幕",screen(s)},{"已运行",uptime(s.uptimeSeconds)},{"数据分区",storage},{"内存总量",fmt(s.memoryTotalMb,"%.0f MiB")},{"CPU 频率",fmt(s.cpuFrequencyMhz,"%.0f MHz")},{"设备温度",metric_value("temperature",values.temperature)}}
         d.text("section-heading",38,96,932,58,section=="connection" and "连接状态" or "设备信息",35)
-        for i,row in ipairs(rows) do local y=164+(i-1)*58
+        if compact then rows={rows[1],rows[2],rows[3],rows[4]} end
+        for i,row in ipairs(rows) do local y=164+(i-1)*(compact and 86 or 58)
             d.box("row-rule-"..i,39,y,946,1,p.line);d.text("row-label-"..i,46,y+12,327,40,row[1],21,p.muted)
             d.text("row-value-"..i,381,y+11,592,42,row[2],23)
         end
     end
     d.box("summary-rule",28,536,968,1,p.line)
-    local info={{"屏幕",screen(s)},{"电脑连接",host(s)},{"数据分区",storage}}
+    local function left(used,total)
+        if not number(used) or not number(total) or used<0 or total<=0 or used>total then return "—" end
+        return string.format("%.1f MiB",total-used)
+    end
+    local free={"分区可用",left(s.dataUsedMiB,s.dataTotalMiB)}
+    local info=section=="connection" and {{"已运行",uptime(s.uptimeSeconds)},{"设备温度",metric_value("temperature",values.temperature)},free}
+        or section=="device" and {{"内存可用",left(s.memoryUsedMb,s.memoryTotalMb)},{"电脑连接",host(s)},free}
+        or {{"屏幕",screen(s)},{"电脑连接",host(s)},{"数据分区",storage}}
     for i,row in ipairs(info) do local x=52+(i-1)*322
         if i>1 then d.box("summary-divider-"..i,x-22,564,1,69,p.line) end
         d.text("summary-title-"..i,x,553,275,30,row[1],18,p.muted)
-        local connected=i==2 and s.hostConnected==true
+        local connected=section~="connection" and i==2 and s.hostConnected==true
         if connected then d.box("online",x,598,10,10,p.green,5) end
         d.text("summary-value-"..i,x+(connected and 20 or 0),587,286,40,row[2],20)
-        if i==2 and s.ipAddress then d.text("summary-ip",x,624,285,25,clip(s.ipAddress,28),14,p.muted) end
+        if detailed and section~="connection" and i==2 and s.ipAddress then d.text("summary-ip",x,624,285,25,clip(s.ipAddress,28),14,p.muted) end
     end
     detail_tabs(d,ctx.theme,tabs,section,"tab-","tab-selection")
     return d.finish()
@@ -281,7 +315,10 @@ local function portrait(ctx,n,x,y)
         return 28-310*1.43,409-95*1.43,1.43
     end
     if y<164 then return 0,80,1 end
-    local row=math.max(0,math.min(5,math.floor((y-164)/58)))
-    return 0,112+row*43,1
+    local compact=(ctx.settings or {}).dscDensity=="compact"
+    local row=math.max(0,math.floor((y-164)/(compact and 86 or 58)))
+    return 0,112+row*(compact and 66 or 43),1
 end
-return {render=portrait_page(render,portrait),on_event=on_event}
+local entry={render=portrait_page(render,portrait),on_event=on_event}
+if DSC then return DSC.bind("system",entry) end
+return entry

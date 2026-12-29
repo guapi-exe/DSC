@@ -3,12 +3,16 @@ mod ai_integration;
 mod ai_commands;
 mod connection;
 mod computer;
+mod music;
+mod links;
 mod clock_commands;
+mod phone_cast;
 mod clock_sounds;
 mod notes_commands;
-mod phone_cast;
 mod device_sync;
+mod card_photo;
 mod console;
+mod weather;
 mod companion;
 mod dashboard;
 mod data_root;
@@ -23,18 +27,20 @@ mod lua;
 mod mcp;
 mod model;
 mod network;
+mod card_modules;
+mod card_versions;
 mod package;
 mod printers;
 mod secrets;
 mod startup;
 mod store;
 mod streaming;
+mod device_hub;
 mod theme;
 mod tray;
 mod usage;
 mod usage_native;
 mod zones;
-mod weather;
 
 use model::*;
 use serde_json::{json, Value};
@@ -68,7 +74,16 @@ async fn streaming_task(
     .map_err(|_| "副屏任务执行失败".to_string())?
 }
 fn current_streaming_target(backend: &Backend) -> Result<Option<streaming::StreamingTarget>> {
+    connected_target(backend.snapshot()?)
+}
+fn monitor_selection(backend: &Backend) -> Result<(Option<streaming::StreamingTarget>, Option<DeviceInfo>)> {
     let app = backend.snapshot()?;
+    if !app.demo_mode && !app.device.connected && !connection::manually_disconnected() {
+        return Ok((None, Some(app.device)));
+    }
+    Ok((connected_target(app)?, None))
+}
+fn connected_target(app: AppState) -> Result<Option<streaming::StreamingTarget>> {
     if app.demo_mode || !app.device.connected { return Ok(None); }
     Ok(Some(streaming::StreamingTarget {
         token: token(&app)?,
@@ -78,12 +93,16 @@ fn current_streaming_target(backend: &Backend) -> Result<Option<streaming::Strea
     }))
 }
 #[tauri::command]
+fn streaming_auto_ready(state: State<'_, StreamingState>) -> Result<bool> {
+    Ok(state.0.try_lock().map_err(|_| "副屏正忙")?.hub_available())
+}
+#[tauri::command]
 async fn get_streaming_workspace(state: State<'_, StreamingState>, backend: State<'_, Backend>, config: Option<streaming::StreamingConfig>) -> Result<Value> {
     // Polling may reap an exited owned sender and restore its device to cards.
     let _guard = backend.device_gate.lock().await;
-    let target = current_streaming_target(&backend)?;
+    let (target, offline) = monitor_selection(&backend)?;
     streaming_task(&state, move |m| {
-        m.set_target(target);
+        m.monitor_target(target, offline)?;
         match config { Some(config) => m.preview(config), None => m.workspace() }
     }).await
 }
@@ -94,13 +113,13 @@ async fn save_streaming_config(state: State<'_, StreamingState>, config: streami
 #[tauri::command]
 async fn apply_streaming_config(state:State<'_,StreamingState>,backend:State<'_,Backend>,config:streaming::StreamingConfig,expected_revision:u64)->Result<Value>{
     let _guard=backend.device_gate.lock().await;let target=current_streaming_target(&backend)?;
-    streaming_task(&state,move|m|{m.set_target(target);m.apply(config,expected_revision)}).await
+    streaming_task(&state,move|m|{m.set_target(target)?;m.apply(config,expected_revision)}).await
 }
 #[tauri::command]
 async fn start_streaming(state: State<'_, StreamingState>, backend: State<'_, Backend>, config: streaming::StreamingConfig, expected_revision: u64) -> Result<Value> {
     let _guard = backend.device_gate.lock().await;
     let target = current_streaming_target(&backend)?;
-    streaming_task(&state, move |m| { m.set_target(target); m.start(config, expected_revision) }).await
+    streaming_task(&state, move |m| { m.set_target(target)?; m.start(config, expected_revision) }).await
 }
 #[tauri::command]
 async fn stop_streaming(state: State<'_, StreamingState>, backend: State<'_, Backend>) -> Result<Value> {
@@ -108,22 +127,26 @@ async fn stop_streaming(state: State<'_, StreamingState>, backend: State<'_, Bac
     streaming_task(&state, |m| m.stop()).await
 }
 #[tauri::command]
+async fn request_streaming_input_access(state: State<'_, StreamingState>) -> Result<Value> {
+    streaming_task(&state, |m| m.request_input_access()).await
+}
+#[tauri::command]
 async fn refresh_streaming_status(state: State<'_, StreamingState>, backend: State<'_, Backend>) -> Result<Value> {
     let _guard = backend.device_gate.lock().await;
-    let target = current_streaming_target(&backend)?;
-    streaming_task(&state, move |m| { m.set_target(target); m.refresh() }).await
+    let (target, offline) = monitor_selection(&backend)?;
+    streaming_task(&state, move |m| { m.monitor_target(target, offline)?; m.refresh() }).await
 }
 #[tauri::command]
 async fn set_streaming_option(state: State<'_, StreamingState>, backend: State<'_, Backend>, option: streaming::StreamingOption, expected_revision: u64) -> Result<Value> {
     let _guard = backend.device_gate.lock().await;
     let target = current_streaming_target(&backend)?;
-    streaming_task(&state, move |m| { m.set_target(target); m.set_option(option, expected_revision) }).await
+    streaming_task(&state, move |m| { m.set_target(target)?; m.set_option(option, expected_revision) }).await
 }
 #[tauri::command]
 async fn setup_streaming_display(state: State<'_, StreamingState>, backend: State<'_, Backend>) -> Result<Value> {
     let _guard = backend.device_gate.lock().await;
     let target = current_streaming_target(&backend)?;
-    streaming_task(&state, move |m| { m.set_target(target); m.setup_display() }).await
+    streaming_task(&state, move |m| { m.set_target(target)?; m.setup_display() }).await
 }
 impl Backend {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, store::Store>> {
@@ -142,7 +165,14 @@ impl Backend {
     }
     fn change(&self, f: impl FnOnce(&mut Persisted) -> Result<()>) -> Result<AppState> {
         let mut store=self.lock()?;
+        let previous=&store.persisted.state;
+        let was_live=previous.device.connected && !previous.demo_mode;
+        let identity=(previous.device.id.clone(),previous.device.address.clone());
         let mut state=store.change(f)?;
+        if was_live && (state.demo_mode || !state.device.connected || identity.0!=state.device.id || identity.1!=state.device.address) {
+            music::live::disconnect();
+            device_hub::access::disconnect();
+        }
         state.pending_settings=!store.persisted.pending_setting_patch.is_empty();
         project(state)
     }
@@ -250,6 +280,7 @@ fn save_card_settings(
     id: String,
     settings: Object,
 ) -> Result<AppState> {
+    let file = backend.lock()?.file.clone();
     backend.change(|p| {
         let card = p
             .state
@@ -258,6 +289,11 @@ fn save_card_settings(
             .find(|c| c.manifest.id == id)
             .ok_or("找不到卡片")?;
         store::validate_settings(&card.manifest, &settings)?;
+        if card.builtin {
+            card_photo::verify_edit(&file, &p.state.device.id, &id,
+                card.settings.get("dscBackground").unwrap_or(&Value::Null),
+                settings.get("dscBackground").unwrap_or(&Value::Null))?;
+        }
         card.settings = store::merge_defaults(&card.manifest, &settings);
         Ok(())
     })
@@ -266,9 +302,14 @@ fn save_card_settings(
 fn get_card_source(backend: State<'_, Backend>, id: String) -> Result<Value> {
     let state = backend.snapshot()?;
     let card = find_card(&state, &id)?;
-    Ok(json!({"manifest":card.manifest,"source":card.source.as_deref().ok_or("卡片源码缺失")?}))
+    let (source, modules) = card_modules::split(card.source.as_deref().ok_or("卡片源码缺失")?);
+    Ok(json!({"manifest":card.manifest, "source":source, "modules":modules, "revision":package::revision(Some(card))?}))
 }
+#[cfg(test)]
 fn install(backend: &Backend, manifest: CardManifest, source: String) -> Result<AppState> {
+    install_reviewed(backend,manifest,source,None)
+}
+fn install_reviewed(backend: &Backend, manifest: CardManifest, source: String, expected: Option<&str>) -> Result<AppState> {
     store::validate_manifest(&manifest)?;
     store::validate_source(&source)?;
     if store::BUILTINS.contains(&manifest.id.as_str()) {
@@ -280,6 +321,11 @@ fn install(backend: &Backend, manifest: CardManifest, source: String) -> Result<
             .cards
             .iter()
             .position(|c| c.manifest.id == manifest.id);
+        if let Some(expected)=expected {
+            if package::revision(current.map(|i|&p.state.cards[i]))? != expected {
+                return Err("卡片已在其他位置修改，请重新打开后检查".into());
+            }
+        }
         if current.is_none() && p.state.cards.len() >= 64 {
             return Err("最多安装 64 张卡片".into());
         }
@@ -300,20 +346,17 @@ fn install(backend: &Backend, manifest: CardManifest, source: String) -> Result<
         let mut validation_card = card.clone();
         validation_card.settings = store::merge_defaults(&card.manifest, &Object::new());
         let validate = |candidate: &InstalledCard| -> Result<()> {
-            let context = card_context(
-                &p.state,
-                candidate,
-                Object::new(),
-                p.state.device.width,
-                p.state.device.height,
-            );
-            lua::render(
-                candidate.source.as_deref().ok_or("卡片源码缺失")?,
-                context,
-                None,
-            )
-            .map_err(|error| format!("卡片未通过沙箱渲染校验，未保存：{error}"))?;
-            Ok(())
+            let check = |w,h,surface:&str| -> Result<()> {
+                let mut context=card_context(&p.state,candidate,Object::new(),w,h);
+                context["surface"]=json!(surface);
+                lua::render(candidate.source.as_deref().ok_or("卡片源码缺失")?,context,None)
+                    .map_err(|error|format!("卡片 {surface} 未通过沙箱渲染校验，未保存：{error}"))?;
+                Ok(())
+            };
+            if candidate.manifest.surfaces.iter().any(|s|s=="preview") {
+                check(548,322,"preview")?;
+            }
+            check(p.state.device.width,p.state.device.height,"detail")
         };
         validate(&validation_card)?;
         if validation_card.settings != card.settings {
@@ -334,8 +377,11 @@ fn save_custom_card(
     backend: State<'_, Backend>,
     manifest: CardManifest,
     source: String,
+    modules: Option<card_modules::Modules>,
+    expected_revision: Option<String>,
 ) -> Result<AppState> {
-    install(&backend, manifest, source)
+    let script = card_modules::bundle(&source, &modules.unwrap_or_default())?;
+    install_reviewed(&backend, manifest, script, expected_revision.as_deref())
 }
 #[tauri::command]
 async fn remove_custom_card(backend: State<'_, Backend>, id: String) -> Result<AppState> {
@@ -374,6 +420,11 @@ fn preview(
     notes: Option<Value>,
     preview_theme: Option<String>,
 ) -> Result<CardScene> {
+    preview_with_settings(backend,id,width,height,source,event,surface,notes,preview_theme,None)
+}
+fn preview_with_settings(backend: &Backend,id: &str,width: u32,height: u32,source: Option<String>,
+                         event: Option<CardEvent>,surface: Option<String>,notes: Option<Value>,
+                         preview_theme: Option<String>,draft_settings: Option<Object>) -> Result<CardScene> {
     if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
         return Err("预览尺寸须为 64–2048 像素".into());
     }
@@ -394,7 +445,17 @@ fn preview(
         .or(card.source.as_deref())
         .ok_or("卡片源码缺失")?;
     let mut context = card_context(&state, card, card_state, width, height);
+    if let Some(draft) = draft_settings {
+        store::validate_settings(&card.manifest, &draft)?;
+        context["settings"] = json!(store::merge_defaults(&card.manifest,&draft));
+    }
     if card.builtin && id=="weather" && source.is_none(){weather::context(&state,&mut context);}
+    if card.builtin && source.is_none() && links::card(id) {
+        if let Some(value)=links::preview(&state,id){context["link"]=value;}
+    }
+    if card.builtin && id=="music" && source.is_none() && !state.demo_mode {
+        if let Some(info)=music::preview(){context["music"]=info;}
+    }
     if card.builtin && id=="pc-monitor" && source.is_none() && !state.demo_mode {
         context["computer"]=computer::snapshot(3);
         context["computerLocal"]=json!(true);
@@ -458,6 +519,43 @@ async fn get_home_frame(backend: State<'_, Backend>) -> Result<Value> {
     if !frame["nodes"].is_array() || !frame["deckStart"].is_number() || !frame["width"].is_number() || !frame["height"].is_number(){return Err("屏幕未返回主页画面".into());}
     Ok(frame)
 }
+/// Inspect a saved service snapshot. Navigation is local to the caller:
+/// unlike dispatch_card_event this does not persist state or run device actions.
+#[tauri::command]
+async fn preview_service(
+    backend: State<'_, Backend>, id: String, width: u32, height: u32,
+    theme: String, surface: String, view: Object, action: Option<String>, offsets: Option<Object>,
+) -> Result<Value> {
+    let state = backend.snapshot()?;
+    let card = find_card(&state, &id)?;
+    if !links::card(&id) || !card.builtin || !(64..=2048).contains(&width) || !(64..=2048).contains(&height)
+        || !matches!(surface.as_str(), "preview" | "detail") || !matches!(theme.as_str(), "dark" | "light")
+        || view.len()>16 || view.values().any(|v| !(v.is_null() || v.is_number() || v.is_string() && v.as_str().unwrap_or_default().len()<=192)) {
+        return Err("无效的卡片预览".into());
+    }
+    let offsets=offsets.unwrap_or_default();
+    if offsets.len()>32 || offsets.iter().any(|(k,v)|k.len()>48 || !k.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-') || !matches!(v.as_u64(),Some(0..=1_048_576))) {
+        return Err("无效的滚动位置".into());
+    }
+    links::prime(&state,&id).await;
+    let mut ctx = card_context(&state,card,view.clone(),width,height);
+    ctx["scrollOffsets"]=json!(offsets);
+    if let Some(value)=links::preview(&state,&id) {ctx["link"]=value;}
+    ctx["surface"]=json!(surface);ctx["theme"]=json!(theme);
+    ctx["focused"]=json!(surface=="detail");ctx["actionFocus"]=json!(-1);
+    let script = card.source.as_deref().ok_or("卡片源码缺失")?;
+    let event = match action {
+        Some(a) => {
+            if surface!="detail" || !links::view_action(&a) || !lua::render(script,ctx.clone(),None)?.0.actions.iter().any(|v|v.id==a) {
+                return Err("请重新选择预览内容".into());
+            }
+            Some(CardEvent {kind:"action".into(),id:Some(a),delta:None})
+        },
+        None=>None,
+    };
+    let (scene,next)=lua::render(script,ctx,event.as_ref())?;
+    Ok(json!({"scene":scene,"view":next.unwrap_or(view)}))
+}
 #[tauri::command]
 async fn render_card_preview(
     backend: State<'_, Backend>,
@@ -467,13 +565,31 @@ async fn render_card_preview(
     source: Option<String>,
     surface: Option<String>,
     theme: Option<String>,
+    entering: Option<bool>,
+    draft_settings: Option<Object>,
 ) -> Result<CardScene> {
+    if draft_settings.is_none()&&entering==Some(true)&&source.is_none()&&surface.as_deref()==Some("detail")&&id!="pc-monitor"{
+        let mut guard=backend.lock()?;
+        let card=find_card(&guard.persisted.state,&id)?;
+        if card.builtin {
+            if let Some(tab)=card.settings.get("dscStart").and_then(Value::as_str).filter(|v|*v!="last"){
+                let tab=tab.to_owned();
+                if id=="weather" {weather::select_tab(&guard.persisted.state.device.id,&tab);}
+                let page=guard.persisted.card_states.entry(id.clone()).or_default();
+                if !page.contains_key("editor"){
+                    page.insert("section".into(),json!(tab));
+                    if id=="notes" {page.remove("selected");page.insert("listPage".into(),json!(1));}
+                    if id=="printers"{page.remove("confirm");page.remove("cameraPlaying");}
+                }
+            }
+        }
+    }
     let state=backend.snapshot()?;
     let notes=if !state.demo_mode&&state.device.connected&&find_card(&state,&id)?.manifest.permissions.iter().any(|p|p=="notes.local"){
         Some(notes_commands::snapshot(&backend).await?)
     }else{None};
-    if source.is_none(){weather::refresh_preview(&state,&id).await;}
-    preview(&backend, &id, width, height, source, None, surface, notes, theme)
+    if source.is_none(){links::prime(&state,&id).await;weather::refresh_preview(&state,&id).await;}
+    preview_with_settings(&backend, &id, width, height, source, None, surface, notes, theme, draft_settings)
 }
 #[tauri::command]
 async fn dispatch_card_event(
@@ -485,6 +601,7 @@ async fn dispatch_card_event(
     let notes=if !state.demo_mode&&state.device.connected&&find_card(&state,&id)?.manifest.permissions.iter().any(|p|p=="notes.local"){
         Some(notes_commands::snapshot(&backend).await?)
     }else{None};
+    links::prime(&state,&id).await;
     weather::refresh_preview(&state,&id).await;
     preview(
         &backend,
@@ -499,9 +616,31 @@ async fn dispatch_card_event(
     )
 }
 #[tauri::command]
-fn import_card_package(backend: State<'_, Backend>, path: String) -> Result<AppState> {
-    let (manifest, source) = package::import(Path::new(&path))?;
-    install(&backend, manifest, source)
+fn inspect_card_package(backend: State<'_, Backend>, path: String) -> Result<Value> {
+    let (manifest, source, sha256, bytes) = package::checked(Path::new(&path), None)?;
+    let state = backend.snapshot()?;
+    let current = state.cards.iter().find(|card| card.manifest.id == manifest.id);
+    if store::BUILTINS.contains(&manifest.id.as_str()) || current.is_some_and(|card|card.builtin) {
+        return Err("内置卡片不可覆盖，请使用不同的卡片 ID".into());
+    }
+    if current.is_none() && state.cards.len() >= 64 {return Err("最多安装 64 张卡片".into());}
+    let (main,modules)=card_modules::split(&source);
+    // The client rebuilds and compares this declarative design locally before drawing it.
+    // No Lua program from an unconfirmed package is evaluated to obtain a preview.
+    let design=if main.starts_with("-- DSC-STUDIO:1 ") && modules.len()==2
+        && modules.contains_key("studio.layout") && modules.contains_key("studio.view") {
+        Some(json!({"source":main,"modules":modules}))
+    }else{None};
+    Ok(json!({
+        "manifest":manifest, "sha256":sha256, "bytes":bytes, "modules":modules.keys().collect::<Vec<_>>(),
+        "studio":design,
+        "installed":current.map(|c| &c.manifest), "revision":package::revision(current)?
+    }))
+}
+#[tauri::command]
+fn import_card_package(backend: State<'_, Backend>, path: String, sha256:String, expected_revision:String) -> Result<AppState> {
+    let (manifest,source,_,_)=package::checked(Path::new(&path), Some(&sha256))?;
+    install_reviewed(&backend,manifest,source,Some(&expected_revision))
 }
 #[tauri::command]
 fn export_card_package(backend: State<'_, Backend>, id: String, path: String) -> Result<Value> {
@@ -613,8 +752,11 @@ async fn sync_device(backend: State<'_, Backend>, settings_patch: Option<Value>)
     Ok(json!({"ok":true,"message":message}))
 }
 #[tauri::command]
-async fn disconnect_device(backend: State<'_, Backend>) -> Result<AppState> {
+async fn disconnect_device(backend: State<'_, Backend>, state: State<'_, StreamingState>) -> Result<AppState> {
+    music::live::disconnect();
+    device_hub::access::disconnect();
     let _guard = backend.device_gate.lock().await;
+    streaming_task(&state, |m| { m.set_target(None)?; Ok(Value::Null) }).await?;
     connection::suppress_auto_reconnect();
     backend.change(|p| {
         p.state.device.connected = false;
@@ -622,11 +764,14 @@ async fn disconnect_device(backend: State<'_, Backend>) -> Result<AppState> {
     })
 }
 #[tauri::command]
-async fn set_demo_mode(backend: State<'_, Backend>, cloud: State<'_, printers::cloud::Cloud>, enabled: bool) -> Result<AppState> {
+async fn set_demo_mode(backend: State<'_, Backend>, state: State<'_, StreamingState>, cloud: State<'_, printers::cloud::Cloud>, enabled: bool) -> Result<AppState> {
+    let _guard = backend.device_gate.lock().await;
+    if enabled { music::live::disconnect(); device_hub::access::disconnect(); streaming_task(&state, |m| { m.set_target(None)?; Ok(Value::Null) }).await?; }
     let result = backend.change(|p| {
         p.state.demo_mode = enabled;
         Ok(())
     })?;
+    drop(_guard);
     if enabled { cloud.suspend().await; }
     Ok(result)
 }
@@ -767,6 +912,17 @@ fn display_target(state: &AppState) -> Result<()> {
     Ok(())
 }
 #[tauri::command]
+async fn card_wallpaper(backend:State<'_,Backend>,id:String,jpeg:Option<String>,digest:Option<String>)->Result<Value>{
+    card_photo::command(&backend, &id, jpeg.as_deref(), digest.as_deref()).await
+}
+#[tauri::command]
+async fn device_wallpaper(backend:State<'_,Backend>,device_id:String,jpeg:Option<String>)->Result<Value>{
+    let _gate=backend.device_gate.lock().await;
+    let state=backend.snapshot()?;
+    if state.device.id!=device_id {return Err("设备已切换，请重试".into())}
+    device_hub::wall_exchange(&state,jpeg.as_deref()).await
+}
+#[tauri::command]
 async fn device_orientation(backend: State<'_, Backend>, device_id: String, patch: Option<Value>) -> Result<Value> {
     let _gate=backend.device_gate.lock().await;
     let state=backend.snapshot()?;
@@ -775,10 +931,20 @@ async fn device_orientation(backend: State<'_, Backend>, device_id: String, patc
     device_sync::call(&state,if patch.is_some(){reqwest::Method::PUT}else{reqwest::Method::GET},"/v1/orientation",patch).await
 }
 #[tauri::command]
-async fn get_device_display(backend: State<'_, Backend>) -> Result<display::DisplayRuntimeState> {
+async fn get_device_display(
+    backend: State<'_, Backend>,
+    device_id: Option<String>,
+    device_address: Option<String>,
+) -> Result<display::DisplayRuntimeState> {
     let _gate = backend.device_gate.lock().await;
     let state = backend.snapshot()?;
     display_target(&state)?;
+    // A queued poll may outlive the screen selection that requested it.
+    if device_id.as_ref().is_some_and(|id| id != &state.device.id)
+        || device_address.as_ref().is_some_and(|addr| addr != &state.device.address)
+    {
+        return Err("设备已切换，请重试".into());
+    }
     let reply = network::request(
         &network::device_url(&state.device.address)?,
         &token(&state)?,
@@ -1075,6 +1241,12 @@ fn initialize_native_summary(store: &mut store::Store, data_dir: &Path) -> Resul
 }
 
 #[tauri::command]
+async fn get_extension_stamp(settings: State<'_, app_settings::SettingsManager>) -> Result<String> {
+    let root = settings.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || extensions::workspace_stamp(&root))
+        .await.map_err(|_| "扩展更新检查失败".to_string())?
+}
+#[tauri::command]
 async fn get_extension_workspace(
     settings: State<'_, app_settings::SettingsManager>,
 ) -> Result<extensions::ExtensionWorkspace> {
@@ -1230,7 +1402,7 @@ fn mcp_connection_info(
 #[tauri::command]
 fn get_mcp_connection_info() -> Result<Value> {
     mcp_connection_info(
-        &std::env::current_exe().map_err(|e| e.to_string())?,
+        &data_root::launch_executable()?,
         data_root::override_dir().as_deref(),
         std::env::var("T113_DESK_TEST_MODE").as_deref() == Ok("1"),
         &std::env::current_dir().map_err(|e| e.to_string())?,
@@ -1252,6 +1424,7 @@ pub fn run() {
     }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if device_hub::access::helper_args(app, &args) { return; }
             if args.iter().any(|a| a == "--show") || !args.iter().any(|a| a == "--background") {
                 let _ = tray::show(app);
             }
@@ -1289,6 +1462,12 @@ pub fn run() {
         builder
     };
     builder.setup(|app| {
+            // The single-instance plugin already forwarded this to a running tray if one exists.
+            // A notification command alone must never start the app or queue a stale alert.
+            if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--dsc-notice")) {
+                app.handle().exit(1);
+                return Ok(());
+            }
             let data_dir = resolve_data_dir().map_err(std::io::Error::other)?;
             app.manage(ShutdownState::default());
             let dev_cards = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cards");
@@ -1330,20 +1509,23 @@ pub fn run() {
             app.manage(printers::discovery::DiscoveryManager::default());
             app.manage(printers::cloud::Cloud::default());
             app.manage(printers::PrinterManager::open(&data_dir).map_err(std::io::Error::other)?);
+            app.manage(music::Relay::default());
             app.manage(Backend {
                 store: Mutex::new(store),
                 refresh_gate: tokio::sync::Mutex::new(()),
                 device_gate: tokio::sync::Mutex::new(()),
             });
             desktop_update::start(app.handle());
+            links::desktop::start(app.handle());
             let connection_handle=app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                let mut clock = connection::RecoveryClock::default();
                 loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                     if connection_handle.state::<ShutdownState>().requested.load(std::sync::atomic::Ordering::SeqCst){break;}
                     let root=connection_handle.state::<app_settings::SettingsManager>().data_dir.clone();
                     let backend=connection_handle.state::<Backend>();
-                    let _=connection::auto_reconnect(&backend,&root).await;
+                    let _=connection::auto_reconnect(&backend,&root,&mut clock).await;
                 }
             });
             let sync_handle=app.handle().clone();
@@ -1368,6 +1550,7 @@ pub fn run() {
                 // Keep one authenticated poll loop for both tasks; no queued catch-up sends.
                 let mut delay=std::time::Duration::from_secs(2);
                 let mut next_rate=std::time::Instant::now();
+                let mut hub=device_hub::Relay::default();
                 loop {
                     tokio::time::sleep(delay).await;
                     let started=std::time::Instant::now();
@@ -1375,14 +1558,26 @@ pub fn run() {
                     if stream_handle.state::<ShutdownState>().requested.load(std::sync::atomic::Ordering::SeqCst){break;}
                     let backend=stream_handle.state::<Backend>();
                     let Ok(_guard)=backend.device_gate.try_lock() else{continue};
-                    let Ok(target)=current_streaming_target(&backend) else{continue};
+                    let Ok((target,offline))=monitor_selection(&backend) else{continue};
                     let mut mode=None;let mut secondary=Value::Null;let mut usb_connected=None;
+                    let mut lcd=Value::Null;
                     if let Some(target)=target.as_ref(){
                         if let Ok(base)=network::device_url(&target.address){
                             if let Ok(status)=network::request(&base,&target.token,reqwest::Method::GET,"/v1/system",None).await{
                                 if status["deviceId"]==target.device_id{
                                     mode=status["mode"].as_str().map(str::to_string);secondary=status["secondaryDisplay"].clone();
                                     usb_connected=status["system"]["usbConnected"].as_bool();
+                                    if let Some(lane)=hub.tick(&stream_handle,&backend,target,&status).await{mode=Some(lane);}
+
+                                    let system=&status["system"];
+                                    lcd=serde_json::json!({
+                                        "hz":system["refreshHz"].as_f64(),
+                                        "fault":system["lcdOutputFault"].as_bool(),
+                                        "errors":system["lcdErrorDelta"].as_u64(),
+                                        "interrupts":system["lcdIrqDelta"].as_u64(),
+                                        "attempts":system["lcdRecoveryAttempts"].as_u64(),
+                                        "recovered":system["lcdLastRecoveryOk"].as_bool()
+                                    });
                                     // Send only aggregate second buckets while the physical rate tile is visible.
                                     // Never hold the display control gate during log collection.
                                     if status["usageRateVisible"]==true && std::time::Instant::now()>=next_rate {
@@ -1400,6 +1595,9 @@ pub fn run() {
                                             }
                                         });
                                     }
+                                    if status["musicRemote"]==true && mode.as_deref()==Some("cards") {
+                                        music::start(stream_handle.clone(), target.clone());
+                                    }
                                     if status["computerMonitor"]==true && mode.as_deref()==Some("cards") && status["computerIdle"]!=true {
                                         let protocol=if status["computerSensors"]==true {3} else if status["computerMetricsVersion"].as_u64().unwrap_or(1)>=2 {2} else {1};
                                         if protocol>=2 && status["computerVisible"]==true {
@@ -1413,8 +1611,11 @@ pub fn run() {
                     }
                     let state=stream_handle.state::<StreamingState>();
                     let _=streaming_task(&state,move|m|{
-                        m.set_target(target);
-                        m.follow_device(mode.as_deref(),&secondary)?;
+                        let online = target.is_some();
+                        m.monitor_target(target,offline)?;
+                        m.set_panel_metrics(lcd);
+                        if !online { return Ok(Value::Null); }
+                        m.follow_device(mode.as_deref(),&secondary,usb_connected)?;
                         m.prepare_usb_link(mode.as_deref(),usb_connected)?;
                         Ok(Value::Null)
                     }).await;
@@ -1537,12 +1738,17 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            device_hub::desk_hub,
+            device_hub::access::hub_permission,
+            device_hub::access::hub_helper_command,
             connection::get_connection_workspace,
             connection::save_connection_preferences,
             connection::discover_devices,
+            connection::inspect_direct_device,
             connection::request_device_pairing,
             connection::pair_device,
             connection::reconnect_device,
+            weather::device_weather,
             console::get_device_console_status,
             console::open_device_terminal,
             console::read_device_terminal,
@@ -1579,15 +1785,31 @@ pub fn run() {
             companion::clear_companion_history,
             companion::get_companion_memory,
             companion::clear_companion_memory,
+            links::github_identity,
+            links::saved_home_entities,
+            links::home_entities,
+            links::card_services,
+            music::music_authorize,
+            music::music_local,
+            music::music_levels,
+            music::live::music_capture_access,
+            music::live::music_output,
+            music::live::music_bands,
+            music::live::music_speaker,
+            music::live::music_transport,
+            music::music_lyrics,
             get_streaming_workspace,
+            streaming_auto_ready,
             save_streaming_config,
             apply_streaming_config,
             start_streaming,
             stop_streaming,
             refresh_streaming_status,
+            request_streaming_input_access,
             set_streaming_option,
             setup_streaming_display,
             get_extension_workspace,
+            get_extension_stamp,
             get_extension_capabilities,
             get_extension_template,
             get_extension_history,
@@ -1639,8 +1861,9 @@ pub fn run() {
             printer_command,
             get_printer_files,
             get_device_display,
+            device_wallpaper,
+            card_wallpaper,
             device_orientation,
-            weather::device_weather,
             clock_commands::device_clock_state,
             notes_commands::device_notes_state,
             notes_commands::device_notes_action,
@@ -1665,11 +1888,18 @@ pub fn run() {
             set_card_enabled,
             save_card_settings,
             get_card_source,
+            card_versions::card_version_info,
+            card_versions::card_device_metrics,
+            card_versions::apply_card_version,
+            card_versions::export_card_version,
+            card_versions::forget_card_version,
             save_custom_card,
             remove_custom_card,
             get_home_frame,
             render_card_preview,
+            preview_service,
             dispatch_card_event,
+            inspect_card_package,
             import_card_package,
             export_card_package,
             refresh_data,
@@ -1786,6 +2016,56 @@ mod install_tests {
         assert_eq!(store.persisted.state.data.usage.freshness,"cached");
         assert_eq!(std::fs::read(dir.path().join("native-usage/index.json")).unwrap(),b"invalid index: preserve for diagnostics");
     }
+    // Generated by desktop/scripts/check-studio.mjs and exported by the real ZIP writer.
+    // The optional bridge directory is consumed by device/tests/studio_tests.c.
+    #[test]
+    #[ignore = "requires the three Studio fixture folders in DSC_STUDIO_FIXTURES"]
+    fn studio_interoperability() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../");
+        let input = PathBuf::from(std::env::var_os("DSC_STUDIO_FIXTURES").unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend {
+            store: Mutex::new(store::Store::open(dir.path(), &root.join("cards")).unwrap()),
+            refresh_gate: tokio::sync::Mutex::new(()),
+            device_gate: tokio::sync::Mutex::new(()),
+        };
+        for id in ["studio-pulse", "studio-shift", "studio-usage"] {
+            let files = input.join(id);
+            let manifest: CardManifest = serde_json::from_slice(&std::fs::read(files.join("manifest.json")).unwrap()).unwrap();
+            let mut modules = card_modules::Modules::new();
+            for name in ["studio.view", "studio.layout"] {
+                modules.insert(name.into(), std::fs::read_to_string(files.join(card_modules::module_path(name))).unwrap());
+            }
+            let entry = std::fs::read_to_string(files.join("card.lua")).unwrap();
+            let script = card_modules::bundle(&entry, &modules).unwrap();
+            let zip = input.join(format!("{id}.dsccard.zip"));
+            package::export(&zip, &manifest, &script).unwrap();
+            let (_, _, digest, _) = package::checked(&zip, None).unwrap();
+            assert!(package::checked(&zip, Some("stale")).is_err());
+            let (read, source, _, _) = package::checked(&zip, Some(&digest)).unwrap();
+            assert_eq!(source, script);
+            assert_eq!(card_modules::split(&source), (entry, modules));
+            let result = install_reviewed(&backend, read, source, Some("absent")).unwrap();
+            let installed = find_card(&result, id).unwrap();
+            std::fs::write(input.join(format!("{id}.json")),serde_json::to_vec(installed).unwrap()).unwrap();
+            for (surface, w, h) in [("preview",548,322),("preview",471,266),("detail",1024,768),("detail",1024,1365)] {
+                for theme in ["light", "dark"] {
+                    let scene = preview(&backend,id,w,h,None,None,Some(surface.into()),None,Some(theme.into())).unwrap();
+                    assert_eq!((scene.width,scene.height),(w,h));
+                    assert!(scene.nodes.len() >= 5, "{id} {surface} {theme}");
+                    if surface=="detail" {assert!(scene.actions.iter().any(|a|a.id=="back"));}
+                    if id=="studio-shift" && w==1024 && h==768 && theme=="dark" {
+                        let action = scene.actions.iter().find(|a|a.id!="back").unwrap().id.clone();
+                        let tap=CardEvent{kind:"action".into(),id:Some(action.clone()),delta:None};
+                        preview(&backend,id,w,h,None,Some(tap),Some("detail".into()),None,None).unwrap();
+                        let again=preview(&backend,id,w,h,None,None,Some("detail".into()),None,None).unwrap();
+                        assert!(again.nodes.iter().any(|n|n.id==action && n.text.as_deref().is_some_and(|s|s.ends_with('1'))));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn invalid_replacements_preserve_working_card_and_persisted_bytes() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../");
@@ -1803,6 +2083,13 @@ mod install_tests {
         let good = std::fs::read_to_string(root.join("examples/hello-desk/card.lua")).unwrap();
         install(&backend, manifest.clone(), good.clone()).unwrap();
         let before = std::fs::read(dir.path().join("state.json")).unwrap();
+        let old=backend.snapshot().unwrap();
+        let stamp=package::revision(Some(find_card(&old,"qa-counter").unwrap())).unwrap();
+        assert_ne!(stamp,"absent");
+        for expected in ["absent","outdated"] {
+            assert!(install_reviewed(&backend,manifest.clone(),good.clone(),Some(expected)).unwrap_err().contains("修改"));
+            assert_eq!(before, std::fs::read(dir.path().join("state.json")).unwrap());
+        }
         for bad in ["return {render=function() error('render failed') end}","return {render=function() while true do end end}","return {render=function() return {width=0,height=0,background='#000000',nodes={}} end}"] {
             assert!(install(&backend,manifest.clone(),bad.into()).unwrap_err().contains("未保存"));
             assert_eq!(find_card(&backend.snapshot().unwrap(),"qa-counter").unwrap().source.as_deref(),Some(good.as_str()));

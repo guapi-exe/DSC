@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "weather",
   "name": "天气",
-  "version": "1.0.0",
+  "version": "1.2.4",
   "description": "查看城市天气、逐小时趋势、气象指标和月历。支持手动选城和网络估算。",
   "author": "DSC",
   "category": "utility",
@@ -17,5 +17,109 @@
   "permissions": [
     "storage.state"
   ],
-  "settings": []
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "默认详情页",
+      "type": "select",
+      "options": [
+        "last",
+        "forecast",
+        "metrics",
+        "calendar"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "体感温度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "湿度与风力",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "逐小时预报",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "降水概率",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscChart",
+      "label": "预报曲线",
+      "type": "select",
+      "options": [
+        "auto",
+        "line",
+        "area"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
 }

@@ -67,11 +67,12 @@ local light={bg="#F6F6F5",panel="#FFFFFF",rail="#EBEBEA",select="#DADAD9",line="
 local dark={bg="#19191B",panel="#232325",rail="#202023",select="#38383B",line="#424245",fg="#F3F3F2",muted="#ACACAD",blue="#8DBADE",green="#90C6A8",amber="#E4BB75"}
 local function canvas(ctx)
     local small=ctx.surface=="preview" or (ctx.surface==nil and not ctx.focused)
-    local sx,sy=ctx.width/(small and 548 or 1024),ctx.height/(small and 322 or 768)
+    local wide=small and ctx.width>ctx.height*2.65
+    local sx,sy=ctx.width/(wide and 956 or small and 548 or 1024),ctx.height/(wide and 245 or small and 322 or 768)
     local scale=math.min(sx,sy)
     local p=ctx.theme=="light" and light or dark
     local scene={width=ctx.width,height=ctx.height,background=small and p.panel or p.bg,nodes={},actions={}}
-    local d={p=p,scene=scene,small=small}
+    local d={p=p,scene=scene,small=small,wide=wide}
     function d.node(n)
         n.x,n.y,n.width,n.height=n.x*sx,n.y*sy,n.width*sx,n.height*sy
         for _,key in ipairs({"fontSize","radius","focusInset","strokeWidth"}) do if n[key] then n[key]=n[key]*scale end end
@@ -99,7 +100,10 @@ local function canvas(ctx)
         d.box(id.."-edge",x,y,w,h,primary and enabled~=false and p.fg or p.line,12)
         if not primary or enabled==false then d.box(id.."-fill",x+1,y+1,w-2,h-2,p.panel,11) end
         if glyph then d.icon(id.."-icon",x+(w-22)/2,y+(h-22)/2,22,glyph,ink)
-        else d.text(id.."-text",x+3,y+(h-30)/2,w-6,32,label,22,ink,"center") end
+        else
+            local line=34*scale/sy
+            d.text(id.."-text",x+3,y+(h-line)/2,w-6,line,label,22,ink,"center")
+        end
         if enabled~=false then d.action(id,x,y,w,h,accessible or label,command) end
     end
     function d.header(title,sub,editor)
@@ -202,6 +206,8 @@ end
 local key_pages={"ABCDEFGHIJ","KLMNOPQRST","UVWXYZ0123","456789 -_."}
 local function render(ctx)
     local d=canvas(ctx);local p=d.p;local state=ctx.state or {}
+    local density=DSC and DSC.density and DSC.density(ctx) or (ctx.settings or {}).dscDensity or "detailed"
+    local compact,detailed=density=="compact",density=="detailed"
     local c=ctx.clock or {};local available=ctx.clock~=nil
     local timer=c.timer or {};local watch=c.stopwatch or {};local alarms=c.alarms or {}
     local now=type(c.now)=="string" and c.now or (not available and ctx.now or "")
@@ -234,13 +240,148 @@ local function render(ctx)
         d.text(prefix.."-page",793,y+6,85,32,page.."/"..pages,19,p.muted,"center")
         d.button(prefix.."-next",882,y,83,44,"下一页",false,nil,page<pages)
     end
+    local frozen=timer.state=="paused"
+    local timer_label=idle and "尚未开始" or timer.state=="finished" and "已到时" or frozen and
+        (timer.recoveredPaused and "重启后已暂停" or "已暂停") or "倒计时"
+    local remaining=duration(timer.remainingMs,false,true)
+    if d.small and DSC and DSC.adapt(ctx) then
+        local q=DSC.canvas(ctx);local w,h=q.w,q.h;local a=q.p
+        local dateOn,zoneOn,alarmOn=DSC.field(ctx,1),DSC.field(ctx,2),DSC.field(ctx,3)
+        local watchOn,repeatOn=DSC.field(ctx,4),DSC.field(ctx,5)
+        local alarm=available and next_text(next,now) or "服务不可用";local ticking=watchOn and watch.state and watch.state~="idle"
+        local accent=frozen and a.warn or q.ink
+        local fraction=not idle and number(timer.durationSeconds) and timer.durationSeconds>0 and number(timer.remainingMs) and (1-timer.remainingMs/(1000*timer.durationSeconds))
+        local showAux=not q.low and (q.wide or h>=340) and (not idle or watchOn)
+        local split=showAux and q.wide
+        local span=split and w*.54 or w
+        q.head("clock","时钟",q.caption(zoneOn and not q.low and zone or ""))
+        if q.tall and h>=580 then
+            local rows={}
+            if not idle then
+                local total=number(timer.durationSeconds) and timer.durationSeconds>0 and duration(timer.durationSeconds*1000)
+                local label=timer.label and timer.label~="" and timer.label~="定时器" and timer.label
+                rows[#rows+1]={id="timer",icon="hourglass",title=timer_label,value=remaining,ink=accent,
+                    extra=total and ("总计 "..total) or label}
+            end
+            if ticking and (idle or q.high) then
+                local laps=watch.laps or {};local paused=watch.state=="paused"
+                local title=paused and (watch.recoveredPaused and "秒表 · 重启后已暂停" or "秒表 · 已暂停") or "秒表 · 计时中"
+                rows[#rows+1]={id="watch",icon="timer-reset",title=title,value=duration(watch.elapsedMs,q.high),ink=paused and a.warn or a.fg,
+                    extra=#laps>0 and ("计次 "..#laps.." 次") or nil}
+            end
+            if alarmOn and (next or q.high and available) and (not q.low or #rows==0) then
+                rows[#rows+1]={id="next",icon="alarm-clock",title="下一次闹钟",value=alarm,ink=next and a.fg or a.sub,
+                    extra=repeatOn and next and next.weekdays and repeat_text(mask_from(next.weekdays))}
+            end
+            local pitch=math.min(190,(h-244)/math.max(1,#rows))
+            local top=h-18-pitch*#rows
+            local size=show and 86 or 118
+            local y=48+(top-48-size*1.24-(dateOn and 55 or 0))/2
+            q.txt("time",14,y,w-28,size*1.24,time,size,a.fg,"center")
+            if dateOn then q.txt("date",16,y+size*1.24+7,w-32,42,date,25,a.sub,"center") end
+            for i,row in ipairs(rows) do
+                local cy=top+(i-.5)*pitch;local key=row.id
+                local extra=q.high and row.extra and pitch>=137
+                local side=math.min(92,pitch*.58)
+                local x=key=="timer" and fraction and 42+side or 87
+                if #rows>1 and fraction then x=42+side end
+                local cx=(20+x-16)/2
+                q.rule(cy-pitch/2)
+                if key=="timer" and fraction then
+                    q.ring("timer-progress",cx-side/2,cy-side/2,side,fraction,row.ink,7)
+                    q.icon("timer-icon",cx-15,cy-15,30,row.icon,row.ink)
+                else q.icon(key.."-icon",cx-18,cy-18,36,row.icon,a.sub) end
+                local base=cy-(extra and 56 or 42)
+                q.txt(key.."-state",x,base,w-x-20,32,row.title,20,a.sub)
+                local digits=key=="next" and 24 or math.min(40,math.floor((w-x-20)/(.62*#row.value)))
+                q.txt(key=="next" and "next-alarm" or i==1 and "caption" or "watch-elapsed",x,base+32,w-x-20,52,row.value,digits,row.ink)
+                if extra then q.txt(key.."-extra",x,base+86,w-x-20,28,row.extra,17,a.sub) end
+            end
+            return q.scene
+        end
+        if q.high and not showAux and (not idle or watchOn) then
+            local base=h-63
+            local size=math.min(show and 62 or 74,math.floor((base-44-(dateOn and 33 or 0))*.73))
+            local yt=46+(base-46-size*1.24-(dateOn and 33 or 0))*.5
+            q.txt("time",18,yt,w-36,size*1.24,time,size,a.fg,"center")
+            if dateOn then q.txt("date",16,yt+size*1.24,w-32,29,date,18,a.sub,"center") end
+            q.rule(base)
+            local sw=alarmOn and w*.48 or w-20
+            if not idle and fraction then q.ring("timer-progress",20,base+13,32,fraction,accent,4)
+            else q.icon("watch-icon",23,base+16,25,"timer",accent) end
+            local caption=not available and "服务不可用" or not idle and (timer_label.."  "..remaining) or ("秒表  "..(ticking and duration(watch.elapsedMs,false) or "00:00"))
+            q.txt("caption",62,base+11,sw-66,36,caption,17,a.fg)
+            if alarmOn then
+                q.icon("next-icon",sw+7,base+16,25,"alarm-clock",a.sub)
+                q.txt("next-alarm",sw+41,base+11,w-sw-55,36,alarm,17,next and a.fg or a.sub)
+            end
+            return q.scene
+        end
+        local reserve=showAux and not split and (alarmOn and 145 or 99) or 0
+        local label=not idle and (timer_label.."   "..remaining) or ticking and ("秒表   "..duration(watch.elapsedMs,false))
+            or (alarmOn and next and alarm) or ctx.settings.caption
+        if label=="慢一点，也在向前。" then label=nil end
+        local footer=not showAux and (not q.low or not idle) and label and label~=""
+        if q.low and not idle and fraction then q.meter("timer-strip",30,h-17,w-60,fraction,accent,4) end
+        local mainBottom=h-reserve-(footer and 46 or 10)
+        local size=math.min(show and 78 or 96,math.floor((mainBottom-39-(dateOn and 36 or 0))*.74))
+        local y=42+(mainBottom-42-size*1.24-(dateOn and 40 or 0))/2
+        q.txt("time",14,y,span-28,size*1.24,time,size,a.fg,"center")
+        if dateOn then q.txt("date",16,y+size*1.24+3,span-32,36,date,21,a.sub,"center") end
+        if footer then q.txt("caption",21,h-(q.low and 53 or 44),w-42,32,label,17,idle and a.sub or accent,"center") end
+        if showAux then
+            local x=split and span+25 or 22;local y0=split and (alarmOn and 58 or 82) or h-reserve
+            if split then q.box("clock-split",span,55,1,h-78,a.line) else q.rule(y0-10) end
+            if not idle and fraction then q.ring("timer-progress",x,y0+6,58,fraction,accent,5)
+            else q.icon("timer-icon",x+9,y0+16,32,ticking and "timer" or "clock",a.sub) end
+            q.txt("timer-state",x+75,y0,w-x-96,25,not idle and timer_label or "秒表",16,a.sub)
+            q.txt("caption",x+75,y0+23,w-x-96,46,not available and "服务不可用" or not idle and remaining or ticking and duration(watch.elapsedMs,false) or "尚未开始",27,not idle and accent or a.fg)
+            if alarmOn then
+                q.icon("next-icon",x+14,y0+90,24,"alarm-clock")
+                q.txt("next-alarm",x+75,y0+83,w-x-96,38,alarm,19,next and a.fg or a.sub)
+                if repeatOn and split and q.high and available and next and next.weekdays then
+                    q.txt("next-extra",x+75,y0+123,w-x-96,28,repeat_text(mask_from(next.weekdays)),16,a.sub)
+                end
+            end
+        end
+        return q.scene
+    end
+    if d.wide then
+        d.icon("card-icon",27,22,23,"clock")
+        d.text("card-title",60,16,125,34,"时钟",21)
+        d.text("zone",186,18,294,30,c.clockValid==false and "待校时" or zone,17,p.muted,"right")
+        d.text("time",25,56,460,101,time,show and 73 or 85,p.fg,"center")
+        d.text("date",25,166,460,40,date,22,p.muted,"center")
+        d.box("clock-split",505,24,1,197,p.line)
+        local ink=frozen and p.amber or p.green
+        d.icon("timer-icon",536,27,23,"timer",idle and p.muted or ink)
+        d.text("timer-title",570,22,145,34,"定时器",21)
+        d.text("timer-state",716,22,212,34,not available and "服务不可用" or timer_label,18,idle and p.muted or ink,"right")
+        if not idle then
+            d.text("caption",535,58,240,53,remaining,34)
+            d.text("timer-name",777,64,151,42,clip(timer.label or "",7),18,p.muted,"right")
+            if number(timer.durationSeconds) and timer.durationSeconds>0 and number(timer.remainingMs) then
+                local fraction=math.max(0,math.min(1,1-timer.remainingMs/(1000*timer.durationSeconds)))
+                d.node({id="timer-progress",type="progress",x=537,y=118,width=391,height=5,radius=2,value=fraction,color=ink,background=p.line})
+            end
+        else
+            local label=ctx.settings.caption
+            if not label or label=="" or label=="慢一点，也在向前。" then label="秒表" end
+            d.text("caption",536,69,224,44,clip(label,10),20,p.muted)
+            d.text("elapsed",762,69,166,44,watch.state and watch.state~="idle" and duration(watch.elapsedMs,false) or "—",24,p.fg,"right")
+        end
+        d.icon("next-icon",536,150,23,"alarm-clock",p.muted)
+        d.text("alarm-title",570,145,355,34,"下次闹钟",21)
+        d.text("next-alarm",536,182,395,38,clip(next_text(next,now),17),21,next and p.fg or p.muted)
+        return d.finish()
+    end
     if d.small then
         d.icon("card-icon",25,25,26,"clock")
         d.text("card-title",62,20,260,38,"时钟",24)
         d.text("zone",291,24,231,33,zone,16,p.muted,"right")
         d.text("time",22,82,505,110,time,show and 69 or 84,p.fg,"center")
         d.text("date",22,191,505,40,date,23,p.muted,"center")
-        local note=not idle and ("定时器  "..duration(timer.remainingMs,false,true)) or next and next_text(next,now) or ctx.settings.caption
+        local note=not idle and (timer_label.."  "..remaining) or next and next_text(next,now) or ctx.settings.caption
         if type(note)=="string" and note~="" and note~="慢一点，也在向前。" then d.text("caption",24,266,500,38,clip(note,30),16,p.muted,"center") end
         return d.finish()
     end
@@ -326,37 +467,44 @@ local function render(ctx)
     end
     if section=="clock" then
         centered("time",95,210,time,show and 117 or 173)
-        centered("date",309,56,date,34,p.muted);centered("zone",368,40,zone,24,p.muted)
+        centered("date",compact and 331 or 309,56,date,34,p.muted)
+        if not compact then centered("zone",368,40,zone,24,p.muted) end
         d.box("summary-edge",48,425,928,111,p.line,16);d.box("summary-panel",49,426,926,109,p.panel,15)
         d.box("summary-divider",511,433,1,95,p.line)
-        for i,spec in ipairs({{"timer","hourglass","定时器",not available and "服务不可用" or idle and "尚未开始" or "剩余 "..duration(timer.remainingMs,false,true)},{"stopwatch","timer-reset","秒表",not available and "服务不可用" or watch.state=="idle" and "尚未开始" or duration(watch.elapsedMs,true)}}) do
+        for i,spec in ipairs({{"timer","hourglass","定时器",not available and "服务不可用" or idle and "尚未开始" or (frozen and "已暂停  " or timer.state=="finished" and "已到时  " or "剩余 ")..remaining},{"stopwatch","timer-reset","秒表",not available and "服务不可用" or watch.state=="idle" and "尚未开始" or duration(watch.elapsedMs,true)}}) do
             local x=60+(i-1)*460
-            d.icon("summary-icon-"..i,x+14,459,37,spec[2]);d.text("summary-title-"..i,x+77,440,340,35,spec[3],23)
-            d.text("summary-value-"..i,x+77,476,340,39,spec[4],24,p.muted);d.action("open-"..spec[1],x,427,449,106,spec[3])
+            local quiet=compact and available and (i==1 and idle or i==2 and watch.state=="idle")
+            d.icon("summary-icon-"..i,x+14,459,37,spec[2]);d.text("summary-title-"..i,x+77,quiet and 460 or 440,340,35,spec[3],23)
+            if not quiet then d.text("summary-value-"..i,x+77,476,340,39,spec[4],24,p.muted) end
+            d.action("open-"..spec[1],x,427,449,106,spec[3])
             if i==1 and not idle and number(timer.durationSeconds) and timer.durationSeconds>0 and number(timer.remainingMs) then
                 d.node({id="summary-progress",type="progress",x=x+77,y=521,width=289,height=5,radius=2,color=p.amber,background=p.line,value=clamp(1-timer.remainingMs/(1000*timer.durationSeconds),0,1)})
             end
         end
         d.box("next-line",48,559,928,1,p.line);d.icon("next-icon",66,583,26,"alarm-clock")
         d.text("next-label",105,580,187,37,"下一次闹钟",23)
-        d.text("next-value",293,580,662,38,available and next_text(next,now) or "服务不可用",22,p.muted)
+        local count=detailed and #alarms>0
+        d.text("next-value",293,580,count and 537 or 662,38,available and next_text(next,now) or "服务不可用",22,p.muted)
+        if count then d.text("alarm-count",837,580,117,38,"共 "..#alarms.." 个",18,p.muted,"right") end
         d.action("open-alarms",48,568,928,66,"查看闹钟")
     elseif section=="timer" then
         local secs=state.presetSeconds or 1500
         local total=(idle and secs or timer.durationSeconds or 0)*1000
-        local remaining=idle and total or timer.remainingMs or 0
+        local remaining=idle and total or timer.remainingMs
         centered("timer-label",104,42,idle and "设置时长" or clip(timer.label~="" and timer.label or "定时器",24),25,p.muted)
-        centered("timer-time",151,152,duration(remaining,false,true),remaining>3600000 and 100 or 126)
+        centered("timer-time",151,152,duration(remaining,false,true),(remaining or 0)>=3600000 and 100 or 126)
         centered("timer-state",302,39,idle and "准备开始" or timer.state=="paused" and (timer.recoveredPaused and "重启后已暂停" or "已暂停") or timer.state=="finished" and "已结束" or "剩余时间",24,p.muted)
         if idle then
             for i,v in ipairs({5,15,25,30}) do d.button("preset-"..v,131+(i-1)*153,374,135,53,v.." 分钟",secs==60*v) end
             d.button("custom",748,374,144,53,"自定义",secs%60~=0 or (secs~=300 and secs~=900 and secs~=1500 and secs~=1800))
             run_button("timer-start",339,480,346,78,"开始",true,{type="timer.start",durationSeconds=secs,label="定时器",sound=state.defaultSound or "beep",volume=state.defaultVolume or 50})
         else
-            local elapsed=math.max(0,total-remaining)
-            d.node({id="timer-progress",type="progress",x=190,y=357,width=644,height=13,radius=6,color=p.amber,background=p.line,value=total>0 and clamp(elapsed/total,0,1) or 0})
-            d.text("elapsed",190,383,310,37,"已进行 "..duration(elapsed),20,p.muted)
-            d.text("total",520,383,314,37,"总计 "..duration(total),20,p.muted,"right")
+            local elapsed=remaining and total>0 and math.max(0,total-remaining) or nil
+            if elapsed then d.node({id="timer-progress",type="progress",x=190,y=357,width=644,height=13,radius=6,color=p.amber,background=p.line,value=clamp(elapsed/total,0,1)}) end
+            if not compact then
+                d.text("elapsed",190,383,310,37,"已进行 "..duration(elapsed),20,p.muted)
+                d.text("total",520,383,314,37,"总计 "..duration(total>0 and total or nil),20,p.muted,"right")
+            end
             run_button("timer-cancel",190,460,301,79,timer.state=="finished" and "完成" or "取消",false,{type="timer.cancel"})
             local op=timer.state=="running" and "pause" or timer.state=="paused" and "resume" or "start"
             local cmd={type="timer."..op};if op=="start" then cmd.durationSeconds=math.max(1,timer.durationSeconds or secs);cmd.label=timer.label;cmd.sound=timer.sound;cmd.volume=timer.volume end
@@ -365,7 +513,9 @@ local function render(ctx)
         local snd=idle and (state.defaultSound or "beep") or timer.sound
         local vol=idle and (state.defaultVolume or 50) or timer.volume
         local audible=c.soundAvailable==true and snd~="silent" and (vol or 0)>0
-        centered("timer-audio",576,40,not available and "计时服务不可用" or audible and "结束后 · 屏幕提醒和提示音" or "结束后 · 屏幕提醒",18,p.muted)
+        local audio=not available and "计时服务不可用" or audible and "结束后 · 屏幕提醒和提示音" or "结束后 · 屏幕提醒"
+        if detailed and available and audible then audio=audio.."  ·  "..clip(sound_name(ctx,snd),18).."  "..vol.."%" end
+        centered("timer-audio",576,40,audio,18,p.muted)
     elseif section=="stopwatch" then
         centered("watch-state",96,41,watch.state=="running" and "计时中" or watch.state=="paused" and (watch.recoveredPaused and "重启后已暂停" or "已暂停") or "准备开始",25,watch.state=="running" and p.green or p.muted)
         local digits=duration(watch.elapsedMs or (available and 0 or nil),true)
@@ -387,9 +537,10 @@ local function render(ctx)
         run_button("watch-primary",529,277,245,65,running and "暂停" or paused and "继续" or "开始",true,{type=running and "stopwatch.pause" or paused and "stopwatch.resume" or "stopwatch.start"})
         d.text("laps-title",44,364,550,42,"计次记录   "..#laps.." 次",23)
         local page=page_index(state.lapPage,#laps,3);pager("laps",354,page,#laps,3)
-        for i,col in ipairs({"计次","分段用时","累计时间"}) do d.text("head-"..i,47+(i-1)*316,417,303,28,col,17,p.muted,"center") end
+        if #laps>0 then for i,col in ipairs({"计次","分段用时","累计时间"}) do d.text("head-"..i,47+(i-1)*316,417,303,28,col,17,p.muted,"center") end end
         local fast,slow
         for _,v in ipairs(laps) do fast=math.min(fast or v.splitMs,v.splitMs);slow=math.max(slow or v.splitMs,v.splitMs) end
+        if detailed and fast and fast~=slow then d.text("fastest",276,364,415,42,"最快分段  "..duration(fast,true),19,p.green,"right") end
         if #laps==0 then centered("no-laps",483,48,"尚无计次记录",23,p.muted) end
         for i=1,3 do local lap=laps[#laps-(page-1)*3-i+1];if lap then
             local y=452+(i-1)*53;d.box("lap-line-"..i,38,y,948,1,p.line)
@@ -410,7 +561,9 @@ local function render(ctx)
                 if i>1 then d.box("alarm-rule-"..i,43,y,938,1,p.line) end
                 d.text("alarm-time-"..i,63,y+15,218,62,alarm_time(a),43,ink)
                 d.text("alarm-name-"..i,317,y+12,497,41,clip(a.label,18),25,ink)
-                d.text("alarm-repeat-"..i,317,y+57,497,30,repeat_text(mask_from(a.weekdays)),19,p.muted)
+                local repeatLabel=repeat_text(mask_from(a.weekdays))
+                if detailed and a.volume then repeatLabel=repeatLabel.."   ·   "..((a.sound=="silent" or a.volume==0) and "静音" or "音量 "..a.volume.."%") end
+                d.text("alarm-repeat-"..i,317,y+57,497,30,repeatLabel,19,p.muted)
                 d.action("edit-"..a.id,42,y+2,785,96,"编辑 "..a.label)
                 d.box("toggle-track-"..i,875,y+29,74,40,a.enabled and p.fg or p.line,20)
                 d.box("toggle-knob-"..i,878+(a.enabled and 34 or 0),y+32,34,34,a.enabled and p.bg or p.muted,17)
@@ -418,7 +571,7 @@ local function render(ctx)
             end end
         end
         d.icon("volume-icon",53,558,30,"volume-2");d.text("vol-label",100,553,360,39,"默认铃声音量  "..(state.defaultVolume or 50).."%",23)
-        d.text("vol-note",102,595,580,28,"新闹钟使用此音量",17,p.muted)
+        if not compact then d.text("vol-note",102,595,580,28,"新闹钟使用此音量",17,p.muted) end
         d.action("settings-volume",40,541,635,90,"设置默认铃声音量")
         pager("alarms",562,page,#alarms,3)
     end
@@ -511,4 +664,6 @@ local function portrait(ctx,n,x,y)
         return 0,y<350 and 124 or 350,1
     end
 end
-return {render=portrait_page(render,portrait),on_event=on_event}
+local entry={render=portrait_page(render,portrait),on_event=on_event}
+if DSC then return DSC.bind("clock",entry) end
+return entry

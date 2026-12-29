@@ -15,7 +15,7 @@ jobs:
   desktop:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: ${{ startsWith(matrix.platform, 'darwin-') && 140 || 75 }}
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +27,8 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      DSC_TEST_INSTALLERS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/')) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -35,33 +37,54 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
       - name: Native Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential curl wget file
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev patchelf libssl-dev libxdo-dev libpulse-dev libpulse0 build-essential curl wget file
+          sudo apt-get install -y xvfb xauth gstreamer1.0-tools adb python3 python3-gi python3-gst-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-x gstreamer1.0-pipewire x11-xserver-utils libx11-6 libxrandr2 libxtst6 pulseaudio-utils xdg-desktop-portal
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: npm ci --no-audit --no-fund
         working-directory: desktop
       - name: Check release tooling
-        run: node --test scripts/release.test.mjs
+        run: node --test scripts/release.test.mjs scripts/platform-signing.test.mjs
+      - name: Check modular cards and sender staging
+        run: |
+          python tools/build_builtin_modules.py --check
+          python scripts/test_stage_streaming.py
       - run: npm run build
         working-directory: desktop
       - run: cargo test --lib --locked
         working-directory: desktop/src-tauri
+      - name: Build and check the native Unix sender
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash scripts/build-unix-streaming.sh ${{ matrix.platform }}
+      - name: Validate and stage optional Windows sender
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        env:
+          DSC_STREAMING_RUNTIMES: ${{ vars.DSC_STREAMING_RUNTIMES }}
+          DSC_REQUIRE_STREAMING: ${{ vars.DSC_REQUIRE_STREAMING }}
+        run: python scripts/stage-streaming.py
       - name: Build test installers (no signing keys or release)
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: env.DSC_TEST_INSTALLERS == 'true'
         working-directory: desktop
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: npm run tauri -- build --ci --bundles "${{ matrix.bundles }}" -- --locked
+      - name: Verify sender in test installers
+        if: runner.os != 'Windows' && env.DSC_TEST_INSTALLERS == 'true'
+        run: python -B scripts/verify-unix-streaming.py installers --platform ${{ matrix.platform }}
       - name: Collect test installers
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: env.DSC_TEST_INSTALLERS == 'true'
         run: node scripts/release.mjs collect-test ${{ matrix.platform }} artifacts
       - uses: actions/upload-artifact@v6
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: env.DSC_TEST_INSTALLERS == 'true'
         with:
           name: DSC-test-${{ matrix.platform }}
           path: artifacts/
@@ -80,7 +103,27 @@ jobs:
         run: |
           node scripts/release.mjs prepare
           cd desktop
-          npm run tauri -- build --ci --bundles "${{ matrix.bundles }}" -- --locked
+          if [[ "$RUNNER_OS" == macOS && "$GITHUB_REF_NAME" != *-* ]]; then
+            npm run tauri -- build --ci --no-bundle -- --locked
+          else
+            npm run tauri -- build --ci --bundles "${{ matrix.bundles }}" -- --locked
+          fi
+      - name: Sign and notarize the macOS application and disk image
+        if: runner.os == 'macOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/sign-macos.mjs
+      - name: Verify sender in release installers
+        if: runner.os != 'Windows' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: python -B scripts/verify-unix-streaming.py installers --platform ${{ matrix.platform }}
       - if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: node scripts/release.mjs collect ${{ matrix.platform }} artifacts
       - uses: actions/upload-artifact@v6
@@ -92,9 +135,59 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  android:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - id: version
+        run: node scripts/sign-android.mjs version >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.2'
+          cache: false
+      - run: sdkmanager 'build-tools;36.0.0'
+      - name: Test and build unsigned universal APK
+        working-directory: mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+          flutter build apk --release --no-pub --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.code }}"
+      - name: Sign and verify Android package
+        env:
+          DSC_ANDROID_KEYSTORE_BASE64: ${{ secrets.DSC_ANDROID_KEYSTORE_BASE64 }}
+          DSC_ANDROID_STORE_PASSWORD: ${{ secrets.DSC_ANDROID_STORE_PASSWORD }}
+          DSC_ANDROID_KEY_ALIAS: ${{ secrets.DSC_ANDROID_KEY_ALIAS }}
+          DSC_ANDROID_KEY_PASSWORD: ${{ secrets.DSC_ANDROID_KEY_PASSWORD }}
+          DSC_ANDROID_CERT_SHA256: ${{ vars.DSC_ANDROID_CERT_SHA256 }}
+        run: node scripts/sign-android.mjs sign
+      - uses: actions/upload-artifact@v6
+        with:
+          name: package-android-universal
+          path: artifacts/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   publish:
-    needs: desktop
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, android]
+    if: >-
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      needs.desktop.result == 'success' && (needs.android.result == 'success' ||
+      (contains(github.ref_name, '-') && needs.android.result == 'skipped'))
     permissions:
       contents: write
     runs-on: ubuntu-24.04

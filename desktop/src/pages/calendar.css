@@ -1,0 +1,10 @@
+.clock-workspace .dc-calendar {
+  width: min(100%, clamp(710px, calc((100vh - 284px) * 1.33333), 1056px));
+  margin-inline: auto;
+  min-width: 0;
+}
+.dc-calendar .card-scene { width: 100%; height: auto; aspect-ratio: 4/3; border-radius: 14px; display: block; }
+.dc-calendar .card-scene [role=button]:focus-visible { outline: none; stroke: var(--ink); stroke-width: 2; rx: 10; }
+.dc-calendar .card-scene [role=button]:hover { fill: var(--ink); fill-opacity: .055; rx: 12; }
+.dc-calendar [role=alert] { color: var(--danger); }
+.clock-workspace .dc-tabs .calendar-settings { margin-inline-start: auto; white-space: nowrap; }

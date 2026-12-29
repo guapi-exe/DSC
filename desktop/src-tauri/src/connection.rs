@@ -29,13 +29,42 @@ const DISCOVERY_SECONDS: u64 = 3;
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
 static AUTO_SUPPRESSED: AtomicBool = AtomicBool::new(false);
 static HEALTH_FAILURES: OnceLock<Mutex<BTreeMap<PathBuf, HealthFailures>>> = OnceLock::new();
-static LAST_AUTO: OnceLock<Mutex<BTreeMap<PathBuf, Instant>>> = OnceLock::new();
+// Healthy sessions need no extra traffic. Recheck a single missed heartbeat
+// sooner, then slow down when the selected screen stays offline.
+#[derive(Default)]
+pub struct RecoveryClock {
+    next: Option<Instant>,
+    selection: String,
+    misses: u8,
+}
+impl RecoveryClock {
+    fn due(&mut self, key: &str, now: Instant) -> bool {
+        if self.selection != key {
+            self.selection = key.to_owned();
+            self.next = None;
+            self.misses = 0;
+        }
+        self.next.is_none_or(|t| now >= t)
+    }
+    fn schedule(&mut self, healthy: bool, now: Instant) {
+        self.misses = if healthy { 0 } else { self.misses.saturating_add(1) };
+        let delay = match self.misses { 0 => 15, 1 => 3, 2 => 6, 3 => 12, _ => 30 };
+        self.next = Some(now + Duration::from_secs(delay));
+    }
+}
+
+fn reconnect_target<'a>(known: &'a [KnownDevice], selected: &str) -> Option<&'a KnownDevice> {
+    // A newly created state has no selection. Only in that case use the most
+    // recently connected device. A different paired display is never a fallback.
+    if selected.is_empty() { known.first() } else { known.iter().find(|d| d.id == selected) }
+}
 static LAST_TIME_SYNC: OnceLock<Mutex<BTreeMap<String, Instant>>> = OnceLock::new();
 static DISCOVERED: OnceLock<Mutex<BTreeMap<PathBuf, (Instant, Vec<DeviceCandidate>)>>> =
     OnceLock::new();
 static PENDING: OnceLock<Mutex<BTreeMap<String, Pending>>> = OnceLock::new();
 struct Pending {
     challenge: String,
+    direct: bool,
     device_id: String,
     created: Instant,
 }
@@ -218,6 +247,9 @@ pub fn save_connection_preferences(
 /// Call from the existing explicit disconnect command, so a timer does not undo it.
 pub fn suppress_auto_reconnect() {
     AUTO_SUPPRESSED.store(true, Ordering::Relaxed);
+}
+pub fn manually_disconnected() -> bool {
+    AUTO_SUPPRESSED.load(Ordering::Relaxed)
 }
 pub fn remember_connected(root: &Path, info: &DeviceInfo, token: &str) -> Result<()> {
     if !valid_id(&info.id) || token.is_empty() || token.len() > 2048 {
@@ -570,6 +602,8 @@ async fn public_request(base: &url::Url, path: &str, body: Option<Value>) -> Res
         .await
         .map_err(|_| "无法连接设备；请检查局域网和地址")?;
     match response.status().as_u16() {
+        409 if path == "/v1/pair/start" => return Err("请退出投屏或副屏，回到卡片模式再配对。".into()),
+        409 if path == "/v1/pair/complete" => return Err("配对列表已满，请先在屏幕上移除不用的设备。".into()),
         403 if path == "/v1/pair/complete" => return Err("配对码不正确，请核对实体屏".into()),
         410 => return Err("配对码已过期，请重新获取".into()),
         429 => return Err("设备请求过多，请稍后重试".into()),
@@ -584,15 +618,63 @@ async fn verify_identity(base: &url::Url, expected: &str) -> Result<Value> {
     }
     Ok(health)
 }
+const DIRECT_ADDR: &str = "192.168.49.1:17832";
+
+// Different screens share this address. A LAN address match alone must never
+// select a credential or a pairing request for a direct connection.
+fn direct_identity(base: &url::Url, health: &Value) -> Result<String> {
+    let id = health["deviceId"].as_str().unwrap_or("");
+    if base.host_str() != Some("192.168.49.1") || base.port() != Some(17832)
+        || health["ok"] != true || !valid_id(id)
+        || !health["capabilities"].as_array().is_some_and(|v| v.iter().any(|c| c == "network.p2p.v1"))
+    {
+        return Err("当前网络不是 DSC 直连网络，请核对屏幕上的 Wi-Fi 名称。".into());
+    }
+    Ok(id.to_owned())
+}
+
+async fn direct_probe(base: &url::Url) -> Result<String> {
+    if base.host_str() != Some("192.168.49.1") {
+        return Err("无效直连地址".into());
+    }
+    let health = public_request(base, "/v1/health", None).await
+        .map_err(|_| "未找到直连屏幕。请加入屏幕显示的 DIRECT 网络，提示无法上网时选择保持连接。")?;
+    direct_identity(base, &health)
+}
+
 #[tauri::command]
-pub async fn request_device_pairing(address: String) -> Result<PairingChallenge> {
+pub async fn inspect_direct_device(settings: State<'_, SettingsManager>) -> Result<DeviceCandidate> {
+    let id = direct_probe(&network::device_url(DIRECT_ADDR)?).await?;
+    let profile = load(&settings.data_dir)?;
+    let saved = profile.known.iter().find(|d| d.id == id);
+    Ok(DeviceCandidate {
+        paired: saved.is_some() && secrets::get(&id_token_name(&id))?.is_some(),
+        id,
+        name: saved.map(|d| d.name.clone()).unwrap_or_else(|| "DSC 桌面屏".into()),
+        address: DIRECT_ADDR.into(),
+        runtime_version: None,
+        model: None,
+    })
+}
+
+#[tauri::command]
+pub async fn request_device_pairing(address: String, direct: Option<bool>, expected_id: Option<String>) -> Result<PairingChallenge> {
     let base = network::device_url(&address)?;
+    let direct = direct.unwrap_or(false);
+    let direct_id = if direct {
+        let id = direct_probe(&base).await?;
+        if expected_id.as_ref().is_some_and(|expected| expected != &id) {
+            return Err("屏幕已更换，请重新检测。".into());
+        }
+        Some(id)
+    } else { None };
     let challenge: PairingChallenge =
         serde_json::from_value(public_request(&base, "/v1/pair/start", Some(json!({}))).await?)
             .map_err(|_| "设备返回无效配对挑战")?;
     let _expires = chrono::DateTime::parse_from_rfc3339(&challenge.expires_at)
         .map_err(|_| "配对有效期无效")?;
     if !hex(&challenge.challenge_id, 32)
+        || direct_id.is_some_and(|id|id!=challenge.device_id)
         || !valid_id(&challenge.device_id)
         || challenge.code_length != 6
     {
@@ -610,6 +692,7 @@ pub async fn request_device_pairing(address: String) -> Result<PairingChallenge>
         canonical(&address)?,
         Pending {
             challenge: challenge.challenge_id.clone(),
+            direct,
             device_id: challenge.device_id.clone(),
             created: Instant::now(),
         },
@@ -628,7 +711,7 @@ pub async fn pair_device(
         return Err("请输入实体屏显示的六位配对码".into());
     }
     let address = canonical(&address)?;
-    let expected = {
+    let (expected, direct) = {
         let pending = PENDING
             .get_or_init(|| Mutex::new(BTreeMap::new()))
             .lock()
@@ -636,12 +719,13 @@ pub async fn pair_device(
         pending
             .get(&address)
             .filter(|p| p.challenge == challenge_id && p.created.elapsed().as_secs() < 120)
-            .map(|p| p.device_id.clone())
+            .map(|p| (p.device_id.clone(), p.direct))
             .ok_or("请先向此设备重新请求配对码")?
     };
     let _guard = backend.device_gate.lock().await;
     let base = network::device_url(&address)?;
-    verify_identity(&base, &expected).await?;
+    let health = verify_identity(&base, &expected).await?;
+    if direct { direct_identity(&base, &health)?; }
     let complete: PairingComplete = serde_json::from_value(
         public_request(
             &base,
@@ -655,7 +739,7 @@ pub async fn pair_device(
     {
         return Err("设备配对身份或令牌格式不匹配".into());
     }
-    let info = verified_connect(&address, &expected, &complete.token).await?;
+    let info = verified_connect(&address, &expected, &complete.token, direct).await?;
     remember_connected(&settings.data_dir, &info, &complete.token)?;
     PENDING
         .get()
@@ -666,10 +750,12 @@ pub async fn pair_device(
     AUTO_SUPPRESSED.store(false, Ordering::Relaxed);
     device_sync::select_device(&backend,info)
 }
-async fn verified_connect(address: &str, expected: &str, token: &str) -> Result<DeviceInfo> {
-    verify_identity(&network::device_url(address)?, expected).await?;
+async fn verified_connect(address: &str, expected: &str, token: &str, direct: bool) -> Result<DeviceInfo> {
+    let base = network::device_url(address)?;
+    let health = verify_identity(&base, expected).await?;
+    if direct { direct_identity(&base, &health)?; }
     let info = network::connect(address, token).await?;
-    if info.id != expected {
+    if info.id != expected || (direct && !info.capabilities.iter().any(|c| c == "network.p2p.v1")) {
         return Err("连接期间设备身份发生变化".into());
     }
     sync_device_time(&info, token, true).await;
@@ -737,7 +823,7 @@ async fn reconnect_known(
     addresses.push(device.address.clone());
     addresses.dedup();
     for address in &addresses {
-        if let Ok(info) = verified_connect(address, &device.id, &token).await {
+        if let Ok(info) = verified_connect(address, &device.id, &token, false).await {
             remember_connected(root, &info, &token)?;
             return Ok(info);
         }
@@ -748,7 +834,7 @@ async fn reconnect_known(
             .into_iter()
             .filter(|d| d.id == device.id && !addresses.contains(&d.address))
         {
-            if let Ok(info) = verified_connect(&candidate.address, &device.id, &token).await {
+            if let Ok(info) = verified_connect(&candidate.address, &device.id, &token, false).await {
                 remember_connected(root, &info, &token)?;
                 return Ok(info);
             }
@@ -761,6 +847,7 @@ pub async fn reconnect_device(
     backend: State<'_, Backend>,
     settings: State<'_, SettingsManager>,
     id: String,
+    direct: Option<bool>,
 ) -> Result<AppState> {
     let _guard = backend.device_gate.lock().await;
     let profile = load(&settings.data_dir)?;
@@ -771,7 +858,16 @@ pub async fn reconnect_device(
         .ok_or("设备尚未配对")?;
     let info = tokio::time::timeout(
         Duration::from_secs(12),
-        reconnect_known(&settings.data_dir, device, &profile, true),
+        async {
+            if direct != Some(true) {
+                return reconnect_known(&settings.data_dir, device, &profile, true).await;
+            }
+            // An explicit direct request must not silently reconnect over LAN.
+            let token = secrets::get(&id_token_name(&device.id))?.ok_or("请重新配对这块屏幕")?;
+            let info = verified_connect(DIRECT_ADDR, &device.id, &token, true).await?;
+            remember_connected(&settings.data_dir, &info, &token)?;
+            Ok(info)
+        },
     )
     .await
     .map_err(|_| "设备重连超时")??;
@@ -779,9 +875,11 @@ pub async fn reconnect_device(
     device_sync::select_device(&backend,info)
 }
 /// Silent background helper. The caller can emit a state update only when Some is returned.
-pub async fn auto_reconnect(backend: &Backend, root: &Path) -> Option<DeviceInfo> {
-    let profile = load(root).ok()?;
+pub async fn auto_reconnect(backend: &Backend, root: &Path, clock: &mut RecoveryClock) -> Option<DeviceInfo> {
     let state = backend.snapshot().ok()?;
+    let target_key = format!("{}\n{}\n{}", state.device.id, state.device.address, state.device.connected);
+    if !clock.due(&target_key, Instant::now()) { return None; }
+    let profile = load(root).ok()?;
     if state.demo_mode
         || (!state.device.connected
             && (AUTO_SUPPRESSED.load(Ordering::Relaxed)
@@ -791,22 +889,6 @@ pub async fn auto_reconnect(backend: &Backend, root: &Path) -> Option<DeviceInfo
         return None;
     }
     let _guard = backend.device_gate.try_lock().ok()?;
-    {
-        let mut attempts = LAST_AUTO
-            .get_or_init(|| Mutex::new(BTreeMap::new()))
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if attempts
-            .get(root)
-            .is_some_and(|at| at.elapsed().as_secs() < 15)
-        {
-            return None;
-        }
-        if attempts.len() >= 4 {
-            attempts.clear();
-        }
-        attempts.insert(root.to_owned(), Instant::now());
-    }
     let current = backend.snapshot().ok()?;
     if current.demo_mode {
         return None;
@@ -819,6 +901,7 @@ pub async fn auto_reconnect(backend: &Backend, root: &Path) -> Option<DeviceInfo
             Err(_) => None,
         };
         let healthy=health.is_some();
+        clock.schedule(healthy, Instant::now());
         let failed_twice = {
             let mut failures = HEALTH_FAILURES
                 .get_or_init(|| Mutex::new(BTreeMap::new()))
@@ -860,17 +943,10 @@ pub async fn auto_reconnect(backend: &Backend, root: &Path) -> Option<DeviceInfo
     {
         return disconnected;
     }
-    let info = tokio::time::timeout_at(deadline, async {
-        for device in profile.known.iter().take(2) {
-            if let Ok(info) = reconnect_known(root, device, &profile, true).await {
-                return Some(info);
-            }
-        }
-        None
-    })
-    .await
-    .ok()
-    .flatten();
+    let Some(device) = reconnect_target(&profile.known, &current.device.id) else { return disconnected };
+    let info = tokio::time::timeout_at(deadline, reconnect_known(root, device, &profile, true))
+        .await.ok().and_then(std::result::Result::ok);
+    clock.schedule(info.is_some(), Instant::now());
     let Some(info) = info else {
         return disconnected;
     };
@@ -889,6 +965,18 @@ pub async fn auto_reconnect(backend: &Backend, root: &Path) -> Option<DeviceInfo
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn direct_route_needs_identity_address_and_capability_together() {
+        let base = network::device_url(DIRECT_ADDR).unwrap();
+        let mut reply = json!({"ok":true,"deviceId":"screen-A","capabilities":["network.p2p.v1"]});
+        assert_eq!(direct_identity(&base, &reply).unwrap(), "screen-A");
+        assert!(direct_identity(&network::device_url("192.168.1.35").unwrap(), &reply).is_err());
+        reply["deviceId"] = json!("bad id");
+        assert!(direct_identity(&base, &reply).is_err());
+        reply["deviceId"] = json!("screen-A");
+        reply["capabilities"] = json!(["pairing.code6"]);
+        assert!(direct_identity(&base, &reply).is_err());
+    }
     #[test]
     fn directed_broadcast_supports_multiple_private_subnets() {
         let mask = Ipv4Addr::new(255, 255, 255, 0);
@@ -979,6 +1067,30 @@ mod tests {
         assert!(health.observe("device-a@old-ip", false));
         assert!(!health.observe("device-a@new-ip", false));
         assert!(!health.observe("device-a@new-ip", true));
+    }
+    #[test]
+    fn recovery_never_falls_through_to_another_paired_panel() {
+        let known: Vec<_> = ["screen-b", "screen-c", "screen-a"].iter().map(|id| KnownDevice {
+            id: id.to_string(), name: "DSC".into(), address: DIRECT_ADDR.into(),
+            last_seen_at: None, connected: false,
+        }).collect();
+        assert_eq!(reconnect_target(&known, "screen-a").unwrap().id, "screen-a");
+        assert!(reconnect_target(&known, "forgotten").is_none());
+        assert_eq!(reconnect_target(&known, "").unwrap().id, "screen-b");
+    }
+    #[test]
+    fn quick_second_check_then_bounded_offline_backoff() {
+        let mut c = RecoveryClock::default();
+        let t = Instant::now();
+        assert!(c.due("a", t));
+        for wait in [3, 6, 12, 30, 30] {
+            c.schedule(false, t);
+            assert!(!c.due("a", t+Duration::from_secs(wait-1)));
+            assert!(c.due("a", t+Duration::from_secs(wait)));
+        }
+        assert!(c.due("a@new", t));
+        c.schedule(true, t);
+        assert!(!c.due("a@new", t+Duration::from_secs(14)));
     }
     #[test]
     fn discovery_binds_nonce_and_source_address_and_rejects_public_hosts() {

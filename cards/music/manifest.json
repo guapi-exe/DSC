@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "music",
+  "name": "音乐",
+  "version": "1.5.0",
+  "description": "跟随电脑声音显示双声道律动，控制播放、切换音箱、查看同步歌词，也能播放本机音乐。",
+  "author": "DSC",
+  "category": "audio",
+  "icon": "Music",
+  "accent": "#68BBA3",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [],
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "歌手",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "同步歌词",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "播放进度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "音频码率",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
+}

@@ -7,6 +7,8 @@ import kotlin.math.min
 // java -jar plan.jar
 fun main() {
     checkRateControl()
+    checkCongestedLink()
+    checkPayloadFeedback()
     val full = CastVideoPlan(2048, 3145728)
     val old = CastVideoPlan(0, 0)
     check(old.canvases(1080, 2400) == listOf(VideoCanvas(1280, 960)))
@@ -100,6 +102,56 @@ private fun checkTouchWire(current: VideoGeneration) {
     val checked = stream()
     checked.read(ping, 10_000)
     check(runCatching { checked.read(changed, 10_017) }.isFailure)
+}
+
+// Roughly 18 delivered frames/s on a nominal 60 fps stream. Three bad
+// windows should cut quickly; changing size must not restore a saturated rate.
+private fun checkPayloadFeedback() {
+    val budget=CastVideoPlan(2048,3145728,CastMode.AUTO,2097152)
+        .budget(VideoCanvas(928,2048),60,true)
+    val weak=CastRate(0,60)
+    // 36 kB every 50 ms is 5.76 Mbps on the wire. Even a large first
+    // IDR must not bias the estimator. One cut should clear this queue.
+    for (i in 1..9) {
+        val step=weak.report(i*50L,230,false,false,if(i==1) 290000 else 36000)
+        check(step==if(i==9) RateStep.CUT else RateStep.HOLD)
+    }
+    val capped=budget.adjust(budget.start,true,weak.cutCeiling)
+    check(capped in 4_800_000..4_900_000)
+    for (i in 1..54) weak.report(450L+i*17,34,false,false,25000)
+    check(weak.cutCeiling==Int.MAX_VALUE && budget.adjust(capped,false)>capped)
+    val quiet=CastRate(0,60)
+    for (i in 1..9) quiet.report(i*50L,240,false,false,600)
+    check(quiet.cutCeiling==Int.MAX_VALUE)
+    val burst=CastRate(0,60)
+    for (i in 1..27) burst.report(i*17L,215,false,false,30000)
+    check(burst.cutCeiling==Int.MAX_VALUE)
+}
+
+private fun checkCongestedLink() {
+    val plan = CastVideoPlan(2048, 3145728, CastMode.AUTO, 2097152)
+    val sizes = plan.canvases(1080, 2400)
+    val first = plan.budget(sizes[0], 60, true)
+    val next = plan.budget(sizes[1], 60, true)
+    val control = CastRate(0L, 60)
+    var rate = first.initial(null)
+    val actions = mutableListOf<RateStep>()
+    for (n in 1..24) {
+        val step = control.report(n * 57L, if (n % 4 == 0) 71L else 247L, false, false)
+        if (step != RateStep.HOLD) {
+            actions.add(step)
+            rate = first.adjust(rate, true)
+        }
+    }
+    check(actions == listOf(RateStep.CUT, RateStep.CUT, RateStep.LOWER_SIZE))
+    check(rate in next.min until next.start && next.initial(rate) == rate)
+    check(next.initial(first.max) == next.start && next.initial(1) == next.min)
+    check(first.initial(rate) == rate && first.adjust(rate, false) > rate)
+    val jitter = CastRate(0L, 60)
+    for (i in 1..60) check(jitter.report(17L * i, if (i == 1) 400L else 34L, false, false) == RateStep.HOLD)
+    val backlog = CastRate(0L, 60)
+    for (i in 1..2) check(backlog.report(i * 150L, 0, true, false) == RateStep.HOLD)
+    check(backlog.report(450L, 0, true, false) == RateStep.CUT)
 }
 
 private fun checkRateControl() {

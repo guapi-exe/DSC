@@ -3,4 +3,12 @@
 <plist version="1.0"><dict>
   <key>NSLocalNetworkUsageDescription</key>
   <string>DSC 在局域网查找你的桌面屏和打印机，用于配对、同步和查看设备状态。</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>开启下载完成提醒后，DSC 会检查下载文件夹中的新文件，并将完成提醒发送到配对的屏幕。</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>在你允许后读取正在运行的音乐播放器的曲目，并执行你选择的播放、暂停和切歌操作。</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>DSC 在你开启副屏时共享所选屏幕；音乐律动仅采集系统声音。开启音箱后，电脑播放的所有声音会转发到已配对的桌面屏。</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>DSC 使用系统播放声音显示音乐律动，仅在你开启音箱后将电脑播放的所有声音转发到已配对的桌面屏。</string>
 </dict></plist>

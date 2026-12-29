@@ -1,7 +1,9 @@
+import { RollingValue } from '../RollingValue';
 import { TimeZonePicker } from '../TimeZonePicker';
 import { zoneFormat, zoneLabel } from '../zones';
 import { useEffect, useState } from 'react';
-import { AlarmClock, Clock3, Timer, TimerReset, RefreshCw, Plus, Pencil, Trash2, Plug } from 'lucide-react';
+import CalendarPanel from './CalendarPanel';
+import { CalendarDays, AlarmClock, Clock3, Timer, TimerReset, RefreshCw, Plus, Pencil, Trash2, Plug } from 'lucide-react';
 import { useDesk, useDirtyGuard } from '../context';
 import PageActions from '../PageActions';
 import { Toggle } from '../ui';
@@ -10,7 +12,7 @@ import type { ClockAction, ClockAlarmInput, ClockSound, ClockWeekday } from '../
 import { AlarmEditor, type AlarmForm } from './AlarmEditor';
 import './device-clock.css';
 
-const tabs=[{id:'clock',label:'时钟',Icon:Clock3},{id:'timer',label:'计时器',Icon:Timer},{id:'stopwatch',label:'秒表',Icon:TimerReset},{id:'alarms',label:'闹钟',Icon:AlarmClock}] as const;
+const tabs=[{id:'clock',label:'时钟',Icon:Clock3},{id:'calendar',label:'日历',Icon:CalendarDays},{id:'timer',label:'计时器',Icon:Timer},{id:'stopwatch',label:'秒表',Icon:TimerReset},{id:'alarms',label:'闹钟',Icon:AlarmClock}] as const;
 const presets=[5,15,25,30,60];
 const days=['一','二','三','四','五','六','日'];
 const pad=(n:number)=>String(n).padStart(2,'0');
@@ -26,7 +28,8 @@ function LiveNumber({at,ms,direction=0,hundredths=false}:{at:number;ms:number;di
     const timer=window.setInterval(()=>setTick(performance.now()),hundredths?50:200);
     return ()=>window.clearInterval(timer);
   },[direction,hundredths]);
-  return <>{duration(ms+direction*Math.max(0,tick-at),hundredths)}</>;
+  const text=duration(ms+direction*Math.max(0,tick-at),hundredths);
+  return hundredths ? <><RollingValue text={text.slice(0,-3)}/>{text.slice(-3)}</> : <RollingValue text={text}/>;
 }
 
 function TimeReadout({at,epoch,zone}:{at:number;epoch:number;zone?:string}){
@@ -37,7 +40,7 @@ function TimeReadout({at,epoch,zone}:{at:number;epoch:number;zone?:string}){
     if(!zone || !Number.isFinite(now.getTime()))return <strong>—</strong>;
     const time=zoneFormat(zone,now,{timeStyle:'medium',hourCycle:'h23'});
     const date=zoneFormat(zone,now,{dateStyle:'full'});
-    return <><strong>{time}</strong><span>{date} · {zoneLabel(zone,+now)}</span></>;
+    return <><strong><RollingValue clock text={time}/></strong><span>{date} · {zoneLabel(zone,+now)}</span></>;
   }catch{return <><strong>—</strong><span>设备时区无法解析</span></>;}
 }
 function alarmInput({id,hour,minute,weekdays,label,enabled,sound,volume,snoozeMinutes}:ClockAlarmInput):ClockAlarmInput{
@@ -60,11 +63,12 @@ export default function ClockPage(){
   return <DeviceClock key={app.device.id+'|'+app.device.address}/>;
 }
 function DeviceClock(){
-  const {connect,notify,deviceSettings,editDeviceSettings,pendingDeviceSync,syncDevice,busy:syncing}=useDesk();
+  const {app,configureCard,connect,notify,deviceSettings,editDeviceSettings,pendingDeviceSync,syncDevice,busy:syncing}=useDesk();
   const {record,error,busy,online,act:send,syncTime}=useDeviceClock();
   const snapshot=record?.snapshot, at=record?.at??0;
   const timer=snapshot?.timer, watch=snapshot?.stopwatch;
   const [tab,setTab]=useState<typeof tabs[number]['id']>('clock');
+  const calendar=app.cards.find(card=>card.manifest.id==='calendar');
   const [minutes,setMinutes]=useState('25');
   const [extraSeconds,setExtraSeconds]=useState('0');
   const [draft,setDraft]=useState<{base:string;items:ClockAlarmInput[]}|null>(null);
@@ -94,8 +98,11 @@ function DeviceClock(){
   }
   return <div className="device-clock-page clock-workspace">
     <PageActions>{(tab==='alarms'||draft)?<button title='同步闹钟到设备' aria-label='同步闹钟到设备' className={'button sync-device'+(dirty?' primary has-changes':'')} disabled={!ready||!dirty||conflict} onClick={()=>void sync()}><RefreshCw size={15}/>同步到设备</button>:!online?<button className="button" onClick={connect}><Plug size={15}/>连接设备</button>:tab==='clock'&&pendingDeviceSync?<button className="button sync-device primary has-changes" disabled={syncing} onClick={()=>void syncDevice()}><RefreshCw size={15}/>同步到设备</button>:null}</PageActions>
-    <div className="dc-tabs" aria-label="时钟功能">{tabs.map(({id,label,Icon})=><button key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}><Icon size={16}/>{label}</button>)}</div>
-    {error&&<p role="alert">{error}</p>}
+    <div className="dc-tabs" aria-label="时钟功能">{tabs.map(({id,label,Icon})=><button key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}><Icon size={16}/>{label}</button>)}
+      {tab==='calendar'&&calendar&&<button className="calendar-settings" onClick={()=>configureCard(calendar)}>日历设置</button>}
+    </div>
+    {tab==='calendar'&&<CalendarPanel onBack={()=>setTab('clock')}/>}
+    {tab!=='calendar'&&error&&<p role="alert">{error}</p>}
     {snapshot?.warnings.map(w=><p className="dc-muted" key={w}>{w}</p>)}
     {snapshot?.ringing.map(r=><div className="dc-panel" key={r.id}><header><h2>{r.label||'设备提醒'}</h2><span>正在提醒</span></header><div className="dc-controls">{button('停止提醒',{type:'ring.dismiss',ringId:r.id})}{r.canSnooze&&button('稍后提醒',{type:'ring.snooze',ringId:r.id})}</div></div>)}
     {tab==='clock'&&<section key='clock' className="dc-panel"><header><h2><Clock3 size={18}/>设备时间</h2><small>{status}</small></header>

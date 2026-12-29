@@ -1,0 +1,19 @@
+.desk-extensions{container-type:inline-size;min-width:0}
+.starter-shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:12px 0 32px}
+.starter-shelf button{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;text-align:left;background:var(--panel);color:var(--ink);border:1px solid var(--border);border-radius:14px;padding:9px 9px 16px;cursor:pointer;transition:border-color .15s}
+.starter-shelf button:is(:hover,:focus-visible){border-color:var(--muted)}
+.starter-art{display:flex;align-items:center;justify-content:center;border-radius:9px;height:clamp(96px,13cqi,155px);background:#eaf0f9;color:#4c6eac;user-select:none}
+.starter-art[data-design=panel-health]{background:#f1ebf8;color:#8360ae}
+.starter-art[data-design=day-clock]{background:#e6f1ee;color:#2b6657}
+.starter-art[data-design=dsc-counter]{background:#f8efe2;color:#91612a}
+:root[data-theme=dark] .starter-art{background:#222d41;color:#92afef}
+:root[data-theme=dark] .starter-art[data-design=panel-health]{background:#322a40;color:#b79bdd}
+:root[data-theme=dark] .starter-art[data-design=day-clock]{background:#203630;color:#96d2b7}
+:root[data-theme=dark] .starter-art[data-design=dsc-counter]{background:#3c3023;color:#edc28a}
+.starter-art svg{height:68%;max-width:84%}.starter-time,.starter-count{font-size:clamp(32px,4.3cqi,52px);font-weight:550;letter-spacing:-.05em;line-height:1}
+.starter-count{display:flex;gap:.5em;align-items:center;font-weight:350}.starter-count strong{font-weight:600}
+.starter-title,.starter-kind{display:flex;align-items:center;padding-inline:6px;gap:7px}
+.starter-title{font-size:16px;font-weight:600;justify-content:space-between;margin-top:4px}
+.starter-kind,.starter-title svg,.extension-guide{color:var(--muted);font-size:13px}.extension-guide{line-height:1.65;margin:10px 0 0}
+.extension-permissions{padding:10px 12px;border-radius:8px;background:var(--soft);font-size:13px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
+@container (max-width:720px){.starter-shelf{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:18px;gap:10px}.starter-title{font-size:15px}}

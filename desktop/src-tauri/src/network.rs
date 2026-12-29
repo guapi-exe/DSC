@@ -217,6 +217,10 @@ pub async fn sync(state: &AppState, token: &str) -> Result<()> {
         "/v1/settings",
         Some({
             let mut settings = serde_json::to_value(&state.settings).map_err(|_| "设置编码失败".to_string())?;
+            crate::store::filter_card_refs(settings.as_object_mut().ok_or("设置编码失败")?, &state.cards, |id| {
+                installed.iter().any(|c| c["manifest"]["id"] == id)
+                    || state.cards.iter().any(|c| !c.builtin && c.manifest.id == id)
+            });
             if !state.device.capabilities.iter().any(|c| c == "display.idle-policy") {
                 if let Some(map) = settings.as_object_mut() { map.remove("idlePolicy"); }
             }

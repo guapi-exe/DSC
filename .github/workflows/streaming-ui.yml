@@ -1,0 +1,42 @@
+name: DSC streaming UI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dsc-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      DSC_BROWSER: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --prefix desktop --no-audit --no-fund
+      - run: npm ci --prefix scripts/streaming-ui --ignore-scripts --no-audit --no-fund
+      - run: node scripts/streaming-ui/node_modules/playwright/cli.js install --with-deps "$DSC_BROWSER"
+      - run: node scripts/test-streaming-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: streaming-ui-${{ matrix.engine }}
+          path: |
+            output/playwright/streaming/*/*.png
+            output/playwright/streaming/*/*.yml
+          retention-days: 7
+          if-no-files-found: ignore

@@ -11,13 +11,22 @@ export interface ExtensionPackageBase {
   description: string;
   icon?: string;
 }
+export type SidebarAnchor = 'overview' | 'cards' | 'streaming' | 'usage' | 'clock' | 'music' | 'notes' | 'printers' | 'device-status' | 'settings';
+export interface SidebarEntry {
+  after: SidebarAnchor;
+  label: string;
+  icon: 'LayoutDashboard' | 'Printer3D' | 'Activity' | 'ChartColumn' | 'Clock3' | 'Music' | 'StickyNote' | 'Monitor' | 'Grid2X2' | 'Network' | 'Gamepad2' | 'Blocks' | 'CircuitBoard' | 'Workflow';
+  order?: number;
+  shortcuts?: SidebarAnchor[];
+}
 export interface DesktopPageExtension extends ExtensionPackageBase {
   kind: 'desktop.page';
+  sidebar?: SidebarEntry;
   page: DashboardBoard;
 }
 export interface DeviceCardExtension extends ExtensionPackageBase {
   kind: 'device.card';
-  card: { manifest: CardManifest; source: string };
+  card: { manifest: CardManifest; source: string; modules?: Record<string, string> };
 }
 export type ExtensionPackage = DesktopPageExtension | DeviceCardExtension;
 export interface InstalledExtension {
@@ -93,6 +102,7 @@ export interface ExtensionCommands {
   get_extension_template: { args: { kind: ExtensionKind; id: string; name: string }; result: ExtensionPackage };
   get_extension_history: { args: { id: string }; result: ExtensionHistory };
   restore_extension: { args: { id: string; snapshotId: string; expectedRevision: number }; result: ExtensionWorkspace };
+  get_extension_stamp: { args: {}; result: string };
   get_extension_workspace: { args: {}; result: ExtensionWorkspace };
   get_extension_capabilities: { args: {}; result: ExtensionCapabilities };
   validate_extension: { args: { extension: ExtensionPackage }; result: ExtensionValidation };

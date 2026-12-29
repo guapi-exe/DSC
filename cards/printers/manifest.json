@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "printers",
   "name": "3D 打印机",
-  "version": "1.4.0",
+  "version": "1.5.2",
   "description": "查看打印机画面、耗材与任务记录，按组管理设备和异常、取件提醒。",
   "author": "DSC",
   "category": "utility",
@@ -10,7 +10,110 @@
   "accent": "#8EC5A7",
   "entry": "card.lua",
   "refreshMs": 1000,
-  "permissions": ["printer.local", "storage.state"],
-  "surfaces": ["preview", "detail"],
-  "settings": []
+  "permissions": [
+    "printer.local",
+    "storage.state"
+  ],
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "默认详情页",
+      "type": "select",
+      "options": [
+        "last",
+        "fleet",
+        "status",
+        "camera",
+        "ams",
+        "control",
+        "history",
+        "connection"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "打印进度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "打印温度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "设备信息",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "打印层数与剩余时间",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
 }

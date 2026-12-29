@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "clock",
   "name": "时钟",
-  "version": "2.0.0",
+  "version": "2.2.3",
   "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
   "author": "DSC",
   "category": "utility",
@@ -10,7 +10,10 @@
   "accent": "#A4A4A7",
   "entry": "card.lua",
   "refreshMs": 1000,
-  "surfaces": ["preview", "detail"],
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
   "permissions": [
     "clock",
     "clock.control",
@@ -28,6 +31,105 @@
       "label": "底部文字",
       "type": "string",
       "default": ""
+    },
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "默认详情页",
+      "type": "select",
+      "options": [
+        "last",
+        "clock",
+        "timer",
+        "stopwatch",
+        "alarms"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "日期",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "时区",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "下一次闹钟",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "秒表",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField5",
+      "label": "闹钟重复周期",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
     }
   ]
 }

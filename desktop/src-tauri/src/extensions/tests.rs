@@ -137,12 +137,17 @@ fn published_example_packages_validate_and_preview() {
     for source in [
         include_str!("../../../../examples/extensions/studio-overview.dsc.json"),
         include_str!("../../../../examples/extensions/counter-card.dsc.json"),
+        include_str!("../../../../examples/extensions/day-clock.dsc.json"),
+        include_str!("../../../../examples/extensions/panel-health.dsc.json"),
+        include_str!("../../../../examples/extensions/token-stats.dsc.json"),
     ] {
         let package: ExtensionPackage = serde_json::from_str(source).unwrap();
         let validation = validate_extension(&package);
         assert!(validation.ok, "{:?}", validation.errors);
-        let preview = preview_extension(&package, Some("light"), None, None).unwrap();
-        assert!(preview.ok && preview.sample);
+        for (theme, w, h) in [("light",640,480),("dark",1024,768),("light",480,640)] {
+            let preview = preview_extension(&package, Some(theme), Some(w), Some(h)).unwrap();
+            assert!(preview.ok && preview.sample, "{}: {:?}", package.id, preview.validation.errors);
+        }
     }
 }
 use serde_json::json;
@@ -286,4 +291,31 @@ fn package_size_and_unsupported_permissions_are_rejected() {
     p.description = "x".repeat(MAX_PACKAGE_BYTES);
     assert!(!validate_extension(&p).ok);
     assert!(preview_extension(&page(), Some("system"), None, None).is_err());
+}
+
+#[test]
+fn new_card_has_two_surfaces_and_respects_explicit_density() {
+    let mut pkg = card();
+    for (density, date, bar, remaining) in [
+        (None, true, true, true),
+        (Some("compact"), false, false, false),
+        (Some("standard"), true, false, false),
+        (Some("detailed"), true, true, true),
+    ] {
+        if let Some(value) = density {
+            let card = pkg.card.as_mut().unwrap();
+            let setting = card.manifest.settings.iter_mut().find(|v| v.key == "dscDensity").unwrap();
+            setting.default = Some(json!(value));
+        }
+        for (surface, w, h, theme) in [("preview", 471, 245, "dark"), ("detail", 768, 1024, "light")] {
+            let rendered = preview_surface(&pkg, Some(theme), Some(w), Some(h), Some(surface)).unwrap();
+            assert!(rendered.ok, "{density:?} {surface}: {:?}", rendered.validation.errors);
+            let nodes = rendered.scene.unwrap().nodes;
+            let has = |id: &str| nodes.iter().any(|n| n.id == id);
+            assert!(has("time"));
+            assert_eq!(has("date"), date);
+            assert_eq!(has("day"), bar || surface == "detail");
+            assert_eq!(has("remaining"), remaining && surface == "detail");
+        }
+    }
 }

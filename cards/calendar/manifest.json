@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "calendar",
+  "name": "日历",
+  "version": "1.0.3",
+  "description": "查看公历和农历，翻月选日，把重要日期放到桌面倒数。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "CalendarDays",
+  "accent": "#77BAA6",
+  "entry": "card.lua",
+  "refreshMs": 15000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "clock",
+    "storage.state"
+  ],
+  "settings": [
+    {
+      "key": "showLunar",
+      "label": "显示农历",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "sundayFirst",
+      "label": "每周从周日开始",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "key": "eventName",
+      "label": "重要日期名称",
+      "type": "string",
+      "default": "重要日期"
+    },
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "年度进度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "重要日期名称",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
+}

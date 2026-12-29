@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "smart-slot",
+  "name": "动态卡片",
+  "version": "1.2.2",
+  "description": "自动显示计时、打印、主机告警、音乐或新动态，也可固定和打开来源。",
+  "author": "DSC",
+  "category": "utility",
+  "icon": "Layers",
+  "accent": "#77BAA6",
+  "entry": "card.lua",
+  "refreshMs": 1000,
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
+  "permissions": [
+    "storage.state"
+  ],
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "辅助指标",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "进度条",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "其他来源",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
+}

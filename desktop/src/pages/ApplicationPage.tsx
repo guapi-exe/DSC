@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApplicationPreferences, ApplicationSettingsState } from '../../../protocol/workspace';
 import { listen } from '@tauri-apps/api/event';
-import { command, desktopRuntime } from '../bridge';
+import { command, desktopRuntime, hostPlatform, trayName } from '../bridge';
 import { useDesk, useDirtyGuard } from '../context';
 import SoftwareUpdate from './SoftwareUpdate';
 import PageActions from '../PageActions';
@@ -34,17 +34,18 @@ export default function ApplicationPage(){
   useDirtyGuard(Boolean(state && draft && JSON.stringify(draft)!==JSON.stringify(state.preferences)));
   if(!draft||!state)return <div role="status">{error||'正在读取应用设置…'}{error&&<button className="button" onClick={()=>setAttempt(v=>v+1)}>重试</button>}</div>;
   const dirty=JSON.stringify(draft)!==JSON.stringify(state.preferences);
-  const toggle=(key:'startHidden'|'autostartEnabled'|'closeToTray'|'lowPowerMode'|'collectionEnabled',label:string,hint:string)=><div className="settings-form-row"><div><strong className="control-label">{label}</strong><p>{hint}</p></div><Toggle label={label} checked={draft[key]} onChange={value=>setDraft({...draft,[key]:value})}/></div>;
+  const noTray = desktopRuntime && !state.trayAvailable;
+  const toggle=(key:'startHidden'|'autostartEnabled'|'closeToTray'|'lowPowerMode'|'collectionEnabled',label:string,hint:string)=><div className="settings-form-row"><div><strong className="control-label">{label}</strong><p>{hint}</p></div><Toggle label={label} disabled={busy || (noTray && (key==='closeToTray'||key==='startHidden'))} checked={noTray && (key==='closeToTray'||key==='startHidden') ? false : draft[key]} onChange={value=>setDraft({...draft,[key]:value})}/></div>;
   const save=async()=>{setBusy(true);setError('');try{const next=await command<ApplicationSettingsState>('save_application_settings',{preferences:draft});accept(next);notify('应用设置已保存。','success');}catch(e){setError(errorText(e));}finally{setBusy(false);}};
   return <div className="application-preferences"><ThemeChoice expanded/>
     <form id="application-preferences" className="desk-app-form" onSubmit={e=>{e.preventDefault();if(dirty&&!busy)void save();}}>
     <SoftwareUpdate prefs={draft.updates} dirty={dirty} changed={JSON.stringify(draft.updates)!==JSON.stringify(state.preferences.updates)} onChange={updates=>setDraft({...draft,updates})}/>
-    <section><div className="panel-heading"><h2>启动与托盘</h2></div><div className="preference-group">
-      {toggle('startHidden','启动时收起到托盘','从系统托盘打开主窗口。')}
+    <section><div className="panel-heading"><h2>启动与后台</h2><span className="field-help">{hostPlatform}</span></div><div className="preference-group">
+      {!noTray && toggle('startHidden',`启动时收起到${trayName}`,`从${trayName}打开主窗口。`)}
       {toggle('autostartEnabled','登录系统后自动启动',desktopRuntime?`系统启动项：${state.autostartActual?'已启用':'未启用'}`:'浏览器演示仅保存偏好。')}
-      {toggle('closeToTray','关闭窗口时留在托盘','从托盘菜单选择退出可结束应用。')}
+      {!noTray && toggle('closeToTray',`关闭窗口时留在${trayName}`,`从${trayName}选择退出可结束应用。`)}
       {state.autostartError&&<p className="inline-error">{state.autostartError}</p>}
-      <p className="field-help">{desktopRuntime?(state.trayAvailable?'系统托盘可用':'系统托盘当前不可用'):'系统托盘需要桌面版。'}</p>
+      {noTray && <p className="field-help">{trayName}不可用，启动时会直接打开主窗口。</p>}
     </div></section>
     <section><div className="panel-heading"><h2>后台采集</h2></div><div className="preference-group">
       {toggle('collectionEnabled','后台更新数据','更新已启用的用量来源和打印机状态。关闭后仍可手动刷新。')}

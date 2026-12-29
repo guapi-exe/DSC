@@ -26,6 +26,13 @@ export default function ChoiceMenu({label,value,options,onChange,disabled=false,
     document.addEventListener('scroll',position,true);
     return ()=>{window.removeEventListener('resize',position);document.removeEventListener('scroll',position,true);};
   },[open]);
+  // Older WebKit exposes neither the popover API nor its CSS selector.
+  if(typeof HTMLElement.prototype.showPopover!=='function'||typeof HTMLElement.prototype.hidePopover!=='function')return <span className="desk-choice-menu">
+    <select id={id} className="desk-choice-trigger" disabled={disabled||!options.length} aria-label={label} value={selected?value:''} onChange={e=>onChange(e.currentTarget.value)}>
+      {!selected&&<option disabled value="">未选择</option>}
+      {options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+  </span>;
   return <span className="desk-choice-menu">
     <button id={id} ref={trigger} type="button" className="desk-choice-trigger" disabled={disabled||!options.length} aria-label={label+' · '+(selected?.label||'未选择')} aria-haspopup="menu" aria-expanded={open} aria-controls={menuId}
       popoverTarget={menuId} onKeyDown={e=>{if(e.key==='Escape'&&menu.current?.matches(':popover-open')){e.preventDefault();e.stopPropagation();close();return;}if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();menu.current?.showPopover();}}}>

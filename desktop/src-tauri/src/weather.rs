@@ -49,6 +49,9 @@ pub(crate) fn context(state:&AppState,ctx:&mut Value){
         }
     });}
 }
+pub(crate) fn select_tab(id:&str,section:&str){
+    cache(id,|p|{p.tab.insert("section".into(),json!(section));});
+}
 pub(crate) fn remember(id:&str,mut tab:Object){
     // Never allow a Lua preview to send an implicit location change to a device.
     tab.retain(|key,_|matches!(key.as_str(),"section"|"date"|"month"|"layer"|"metric"|"hour"|"later"));

@@ -1,3 +1,4 @@
+import { RollingValue } from '../RollingValue';
 import { Printer3D } from '../Printer3D';
 import './printer-discovery.css';
 import {Cloud} from 'lucide-react';
@@ -73,7 +74,7 @@ function ProgressReadout({value}:{value:number|null}){
   const n=percent(value);
   if(n==null)return <span className="printer-missing">—</span>;
   const text=Number(n.toFixed(1))+'%';
-  return <span className="printer-meter"><span>{text}</span><progress aria-label="打印进度" max={100} value={n}/></span>;
+  return <span className="printer-meter"><span><RollingValue text={text}/></span><progress aria-label="打印进度" max={100} value={n}/></span>;
 }
 
 function PrinterFleet({printers,onSelect}:{printers:PrinterRecord[];onSelect:(id:string)=>void}){
@@ -82,7 +83,7 @@ function PrinterFleet({printers,onSelect}:{printers:PrinterRecord[];onSelect:(id
   const issues=printers.filter(attention);
   const shown=filter==='printing'?printing:filter==='attention'?issues:printers;
   return <section className="printer-fleet">
-    <header><span>{printers.length} 台设备 · {printers.filter(p=>p.profile.enabled&&live(p.status)).length} 台在线</span>
+    <header><span><RollingValue text={printers.length}/> 台设备 · <RollingValue text={printers.filter(p=>p.profile.enabled&&live(p.status)).length}/> 台在线</span>
       <div className="desk-segments" role="group" aria-label="筛选打印机">{([['all','全部'],['printing','打印中'],['attention','需关注']] as const).map(([id,label])=><button key={id} aria-pressed={id===filter} onClick={()=>setFilter(id)}>{label}</button>)}</div>
     </header>
     <div className="printer-fleet-columns" aria-hidden="true"><span>设备</span><span>状态 / 任务</span><span>进度 / 剩余时间</span><span/></div>
@@ -96,7 +97,7 @@ function PrinterFleet({printers,onSelect}:{printers:PrinterRecord[];onSelect:(id
           {!fresh&&s.updatedAt&&<small>上次读取 {formatDate(s.updatedAt)}</small>}
         </span>
         <span className="printer-fleet-progress"><ProgressReadout value={fresh?s.progress:null}/>
-          {fresh&&s.remainingSeconds!=null&&<small>{duration(s.remainingSeconds)}</small>}
+          {fresh&&s.remainingSeconds!=null&&<small><RollingValue text={duration(s.remainingSeconds)}/></small>}
         </span>
         <ChevronRight size={15}/>
       </button></li>;
@@ -207,7 +208,7 @@ export default function PrintersPage() {
             <div className="printer-machine-grid">
               <section className="printer-job-panel"><header><h3>打印任务</h3><span>{!record.profile.enabled||!live(status)?'上次读取':'更新于'} {status.updatedAt?formatDate(status.updatedAt):'—'}</span></header>
                 <strong className="printer-job-name">{status.jobName||(live(status)&&status.state==='idle'?'当前空闲':'暂无任务信息')}</strong><ProgressReadout value={status.progress}/>
-                <dl className="printer-job-times"><div><dt>已用时间</dt><dd>{duration(status.elapsedSeconds)}</dd></div><div><dt>预计剩余</dt><dd>{duration(status.remainingSeconds)}</dd></div><div><dt>层数</dt><dd>{status.currentLayer??'—'} / {status.totalLayers??'—'}</dd></div></dl>
+                <dl className="printer-job-times"><div><dt>已用时间</dt><dd><RollingValue text={duration(status.elapsedSeconds)}/></dd></div><div><dt>预计剩余</dt><dd><RollingValue text={duration(status.remainingSeconds)}/></dd></div><div><dt>层数</dt><dd><RollingValue text={status.currentLayer??'—'}/> / <RollingValue text={status.totalLayers??'—'}/></dd></div></dl>
                 {native&&(remoteSelected||status.controlAccess==='signed-required')&&<div className="printer-job-controls"><OfficialControls/></div>}
                 {(['pause','resume','cancel'] as const).some(supports)&&<div className="printer-job-controls">
                   {supports('pause')&&<button className="button" disabled={busy} onClick={()=>void control(record,'pause')}><Pause size={14}/>暂停</button>}
@@ -216,7 +217,7 @@ export default function PrintersPage() {
                 </div>}
               </section>
               <section className="printer-sensors"><header><h3>温度与照明</h3></header>
-                <table><thead><tr><th>部件</th><th>实际</th><th>目标</th></tr></thead><tbody>{([['喷嘴',status.nozzle],['热床',status.bed],['腔体',status.chamber]] as const).map(([name,t])=><tr key={name}><th scope="row">{name}</th><td>{temperature(t.actual)}</td><td>{temperature(t.target)}</td></tr>)}</tbody></table>
+                <table><thead><tr><th>部件</th><th>实际</th><th>目标</th></tr></thead><tbody>{([['喷嘴',status.nozzle],['热床',status.bed],['腔体',status.chamber]] as const).map(([name,t])=><tr key={name}><th scope="row">{name}</th><td><RollingValue text={temperature(t.actual)}/></td><td><RollingValue text={temperature(t.target)}/></td></tr>)}</tbody></table>
                 <div className="printer-machine-light"><Lightbulb size={15}/><span>照明</span><strong>{status.lightOn==null?'—':status.lightOn?'已开启':'已关闭'}</strong>
                   {supports('lightOn')&&status.lightOn!==true&&<button className="text-button" disabled={busy} onClick={()=>void control(record,'lightOn')}>开灯</button>}
                   {supports('lightOff')&&status.lightOn!==false&&<button className="text-button" disabled={busy} onClick={()=>void control(record,'lightOff')}>关灯</button>}

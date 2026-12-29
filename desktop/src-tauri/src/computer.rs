@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[path = "computer_gpu.rs"]
 mod gpu;
 #[cfg(windows)]
@@ -41,7 +41,7 @@ struct Gpu {
     model: Option<[u8; 32]>,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn hardware() -> (Gpu, Sensors) {
     use std::time::Duration;
     struct Cache {
@@ -70,11 +70,19 @@ fn hardware() -> (Gpu, Sensors) {
         if std::thread::Builder::new()
             .name("dsc-sensors".into())
             .spawn(move || {
+                #[cfg(windows)]
                 let driver = gpu::Driver::open();
+                #[cfg(windows)]
                 let mut system = host::Host::new();
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                let mut system = unix::Host::default();
                 loop {
+                    #[cfg(windows)]
                     let sample = driver.as_ref().map(|d| d.sample()).unwrap_or_default();
+                    #[cfg(windows)]
                     let readings = system.sample();
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    let (sample, readings) = system.sample();
                     {
                         let mut s = lock();
                         if s.requested.elapsed() > Duration::from_secs(5) {
@@ -100,14 +108,10 @@ fn hardware() -> (Gpu, Sensors) {
         .map(|(_, g, s)| (*g, s.clone()))
         .unwrap_or_default()
 }
-#[cfg(any(target_os="linux",target_os="macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "computer_unix.rs"]
 mod unix;
-#[cfg(any(target_os="linux",target_os="macos"))]
-fn hardware() -> (Gpu, Sensors) {
-    (Gpu::default(), unix::sample())
-}
-#[cfg(not(any(windows,target_os="linux",target_os="macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn hardware() -> (Gpu, Sensors) {
     Default::default()
 }
@@ -232,6 +236,7 @@ fn counters() -> Counters {
             fn host_statistics64(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
             fn host_statistics(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
         }
+        #[allow(deprecated)]
         let host = libc::mach_host_self();
         let mut ticks = [0u32; 4];
         let mut count = 4;
@@ -261,30 +266,8 @@ fn counters() -> Counters {
         }
         #[allow(deprecated)]
         mach_port_deallocate(libc::mach_task_self(), host);
-        let mut first = std::ptr::null_mut();
-        if libc::getifaddrs(&mut first) == 0 {
-            let mut ptr = first;
-            while !ptr.is_null() {
-                let item = &*ptr;
-                ptr = item.ifa_next;
-                if item.ifa_addr.is_null()
-                    || item.ifa_data.is_null()
-                    || (*item.ifa_addr).sa_family as i32 != libc::AF_LINK
-                {
-                    continue;
-                }
-                let name = std::ffi::CStr::from_ptr(item.ifa_name).to_string_lossy();
-                if name.starts_with("en") {
-                    let stats = &*item.ifa_data.cast::<libc::if_data>();
-                    c.links.insert(
-                        name.into_owned(),
-                        (stats.ifi_ibytes as u64, stats.ifi_obytes as u64),
-                    );
-                }
-            }
-            libc::freeifaddrs(first);
-        }
     }
+    c.links = unix::links().unwrap_or_default();
     c
 }
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]

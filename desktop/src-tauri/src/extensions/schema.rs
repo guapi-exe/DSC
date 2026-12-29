@@ -81,10 +81,11 @@ pub fn package_schema() -> Value {
     let mut page = base.clone();
     page["kind"] = json!({"const":"desktop.page"});
     page["page"] = board;
+    page["sidebar"] = super::sidebar_schema();
     let mut card = base;
     card["kind"] = json!({"const":"device.card"});
     card["card"] = object(
-        json!({"manifest":manifest,"source":{"type":"string","minLength":1,"maxLength":131072,"description":"UTF-8 Lua source, at most 128 KiB; no filesystem, network, process or module APIs."}}),
+        json!({"manifest":manifest,"source":{"type":"string","minLength":1,"maxLength":131072,"description":"UTF-8 card.lua. Only local require('views.detail'); 128 KiB total including generated loader."},"modules":{"type":"object","maxProperties":32,"propertyNames":{"maxLength":80,"pattern":"^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*){0,5}$"},"additionalProperties":{"type":"string","minLength":1,"maxLength":131072}}}),
         &["manifest", "source"],
     );
     json!({"$schema":"https://json-schema.org/draft/2020-12/schema","title":"DSC Extension Package v1","description":"Data-only desktop page or sandboxed Lua card. Total serialized package is limited to 512 KiB. Desktop widget rectangles cannot overlap; x+w<=12 and y+h<=200. Metric/source/kind combinations are validated by DSC. Saved packages are disabled initially; install/sync is explicit.","oneOf":[object(page,&["schemaVersion","id","name","version","description","kind","page"]),object(card,&["schemaVersion","id","name","version","description","kind","card"])]})
@@ -98,6 +99,7 @@ pub fn template(kind: ExtensionKind, id: &str, name: &str) -> Result<ExtensionPa
         description: "可自定义的 DSC 扩展".into(),
         icon: Some("PanelsTopLeft".into()),
         kind: kind.clone(),
+        sidebar: None,
         page: None,
         card: None,
     };
@@ -120,28 +122,55 @@ pub fn template(kind: ExtensionKind, id: &str, name: &str) -> Result<ExtensionPa
                 entry: "card.lua".into(),
                 refresh_ms: 1000,
                 permissions: vec!["clock".into()],
-                settings: vec![],
-                surfaces: vec![],
+                settings: vec![crate::model::CardSetting {
+                    key: "dscDensity".into(),
+                    label: "信息密度".into(),
+                    kind: "select".into(),
+                    default: Some(json!("detailed")),
+                    options: Some(vec!["compact".into(), "standard".into(), "detailed".into()]),
+                    min: None,
+                    max: None,
+                }],
+                surfaces: vec!["preview".into(), "detail".into()],
             };
             let source = r##"return {
   render = function(ctx)
-    local dark = ctx.theme ~= "light"
-    return {
-      width = ctx.width, height = ctx.height,
-      background = dark and "#171A20" or "#F5F6F8",
-      nodes = {
-        {id="heading", type="text", x=32, y=40, width=ctx.width-64, height=48,
-         text="你好，DSC", fontSize=30, color=dark and "#E8ECF4" or "#202838"},
-        {id="time", type="text", x=32, y=110, width=ctx.width-64, height=32,
-         text=ctx.now or "", fontSize=16, color=dark and "#ACB8CC" or "#566278"}
-      }
-    }
+    local w,h = ctx.width,ctx.height
+    local small = ctx.surface == "preview" or (not ctx.surface and not ctx.focused)
+    local mode = (ctx.settings or {}).dscDensity or "detailed"
+    local full = mode ~= "compact" and mode ~= "standard"
+    local light = ctx.theme == "light"
+    local fg,sub = light and "#202124" or "#F4F4F5", light and "#575C61" or "#B5B9C0"
+    local now = ctx.now or ""
+    local hh,mm = tonumber(now:sub(12,13)),tonumber(now:sub(15,16))
+    local elapsed = hh and mm and hh>=0 and hh<24 and mm>=0 and mm<60 and (hh*60+mm)
+    local scale = math.min(w/450,h/240)
+    local pad = 22*scale
+    local nodes = {}
+    local function label(id,y,text,size,color)
+      nodes[#nodes+1]={id=id,type="text",x=pad,y=y*h,width=w-2*pad,height=1.4*size*scale,
+        text=text,fontSize=size*scale,color=color,align="center"}
+    end
+    label("heading",.06,small and "本地时间" or "今日进度",18,sub)
+    label("time",mode=="compact" and .30 or .21,elapsed and now:sub(12,16) or "—",64,fg)
+    if mode~="compact" then label("date",.585,elapsed and now:sub(1,10) or "等待校时",18,sub) end
+    if elapsed and (full or not small) then
+      local top = (not small and full) and .765 or .81
+      nodes[#nodes+1]={id="day",type="progress",x=pad,y=top*h,width=w-2*pad,height=6*scale,
+        radius=3*scale,value=elapsed/1440,color=light and "#167861" or "#67D8BE",
+        background=light and "#D9DCE0" or "#414246"}
+      if not small and full then
+        label("remaining",.84,string.format("距明天还有 %d 小时 %02d 分",math.floor((1440-elapsed)/60),(1440-elapsed)%60),16,sub)
+      end
+    end
+    return {width=w,height=h,background=light and "#FFFFFF" or "#232325",nodes=nodes}
   end
 }
 "##;
             extension.card = Some(DeviceCard {
                 manifest,
                 source: source.into(),
+                modules: Default::default(),
             });
         }
     }

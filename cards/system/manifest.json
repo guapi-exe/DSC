@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "system",
   "name": "设备状态",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "description": "显示本机资源、最近 60 秒 CPU 趋势及存储状态。",
   "author": "DSC",
   "category": "utility",
@@ -10,10 +10,174 @@
   "accent": "#A4A4A7",
   "entry": "card.lua",
   "refreshMs": 1000,
-  "surfaces": ["preview", "detail"],
+  "surfaces": [
+    "preview",
+    "detail"
+  ],
   "permissions": [
     "system.info",
     "storage.state"
   ],
-  "settings": []
+  "settings": [
+    {
+      "key": "dscDensity",
+      "label": "信息密度",
+      "type": "select",
+      "options": [
+        "compact",
+        "standard",
+        "detailed"
+      ],
+      "default": "detailed"
+    },
+    {
+      "key": "dscEvery",
+      "label": "刷新间隔",
+      "type": "select",
+      "options": [
+        "auto",
+        "1",
+        "2",
+        "5",
+        "10",
+        "30",
+        "60",
+        "300"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscStart",
+      "label": "默认详情页",
+      "type": "select",
+      "options": [
+        "last",
+        "performance",
+        "connection",
+        "device"
+      ],
+      "default": "last"
+    },
+    {
+      "key": "dscAccent",
+      "label": "强调色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscField1",
+      "label": "内存占用",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField2",
+      "label": "设备温度",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField3",
+      "label": "运行时长",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField4",
+      "label": "CPU 占用",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscField5",
+      "label": "屏幕规格",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dscOrder",
+      "label": "指标顺序",
+      "type": "string",
+      "default": "4,1,2"
+    },
+    {
+      "key": "dscAccent4",
+      "label": "CPU 占用颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent1",
+      "label": "内存占用颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscAccent2",
+      "label": "设备温度颜色",
+      "type": "select",
+      "options": [
+        "auto",
+        "blue",
+        "teal",
+        "purple",
+        "amber",
+        "rose",
+        "slate"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscChart",
+      "label": "趋势图类型",
+      "type": "select",
+      "options": [
+        "auto",
+        "line",
+        "area"
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "dscBackground",
+      "label": "卡片背景",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "dscShade",
+      "label": "背景遮罩",
+      "type": "number",
+      "min": 30,
+      "max": 90,
+      "default": 64
+    }
+  ]
 }

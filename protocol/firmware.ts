@@ -35,6 +35,7 @@ export interface FirmwareSourceConfig {
   channel: string; // Default stable. Changes reset the local catalogue checkpoint.
 }
 export interface FirmwareRelease {
+  releaseNotes?: string; rollback?: boolean;
   id: string; version: string; targetModel: 't113-s3'; kind: FirmwareKind;
   payloadMode: 'full' | 'delta'; baseVersion: string | null;
   archiveUrl: string; manifestUrl: string;

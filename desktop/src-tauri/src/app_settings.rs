@@ -6,7 +6,11 @@ use std::{
     sync::Mutex,
 };
 use tauri::{AppHandle, Manager};
+#[cfg(not(target_os = "linux"))]
 use tauri_plugin_autostart::ManagerExt;
+#[cfg(any(target_os = "linux", test))]
+#[path = "startup_linux.rs"]
+mod startup_linux;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -24,7 +28,8 @@ impl Default for ApplicationPreferences {
     fn default() -> Self {
         Self {
             schema_version: 1,
-            start_hidden: true,
+            // On Unix, direct launches open the window; login items use --background.
+            start_hidden: cfg!(windows),
             close_to_tray: true,
             autostart_enabled: false,
             low_power_mode: true,
@@ -45,25 +50,82 @@ pub struct ApplicationSettings {
 }
 #[cfg(windows)]
 type Snapshot = crate::startup::StartupSnapshot;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+type Snapshot = startup_linux::Snapshot;
+#[cfg(not(any(windows, target_os = "linux")))]
 type Snapshot = bool;
+fn startup_actual(_app: &AppHandle) -> Result<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        startup_linux::enabled()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        _app.autolaunch().is_enabled().map_err(|e| e.to_string())
+    }
+}
 fn startup_snapshot(_previous: bool) -> Result<Snapshot> {
     #[cfg(windows)]
     {
         crate::startup::snapshot()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        startup_linux::snapshot()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Ok(_previous)
     }
+}
+// LaunchAgent stores the canonical executable path as a literal plist string.
+// A mounted installer or a Gatekeeper relocation will disappear after launch.
+#[cfg(any(target_os = "macos", test))]
+fn check_mac_login_path(path: &str, read_only_volume: bool) -> Result<()> {
+    if read_only_volume || path.contains("/AppTranslocation/") {
+        return Err("请将 DSC 复制到「应用程序」并从那里重新打开，再开启登录启动。".into());
+    }
+    // auto-launch 0.6.0 does not XML-escape ProgramArguments.
+    if path.contains(['&', '<', '>']) || path.chars().any(char::is_control) {
+        return Err("请将 DSC 移到路径不含 &、<、> 和控制符的目录，再开启登录启动。".into());
+    }
+    Ok(())
+}
+#[cfg(target_os = "macos")]
+fn check_mac_login_target() -> Result<()> {
+    let exe = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|_| "无法确认 DSC 的安装位置")?;
+    let path = exe.to_str().ok_or("无法读取 DSC 程序路径")?;
+    let mut read_only = false;
+    if path.starts_with("/Volumes/") {
+        let name = std::ffi::CString::new(path).map_err(|_| "程序路径无效")?;
+        let mut fs = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: name is NUL-terminated; statvfs initializes fs on success.
+        unsafe {
+            if libc::statvfs(name.as_ptr(), fs.as_mut_ptr()) != 0 {
+                return Err("无法确认 DSC 所在磁盘的挂载状态".into());
+            }
+            read_only = fs.assume_init().f_flag & libc::ST_RDONLY != 0;
+        }
+    }
+    check_mac_login_path(path, read_only)
 }
 fn update_startup(_app: &AppHandle, enabled: bool) -> Result<()> {
     #[cfg(windows)]
     {
         crate::startup::set_enabled(enabled)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
+        startup_linux::set_enabled(enabled)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        #[cfg(target_os = "macos")]
+        if enabled {
+            check_mac_login_target()?;
+        }
         let manager = _app.autolaunch();
         (if enabled {
             manager.enable()
@@ -78,7 +140,11 @@ fn restore_startup(_app: &AppHandle, snapshot: &Snapshot) -> Result<()> {
     {
         crate::startup::restore(snapshot)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        startup_linux::restore(snapshot)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         update_startup(_app, *snapshot)
     }
@@ -157,6 +223,11 @@ impl SettingsManager {
             && !self.data_dir.join("application.json").exists()
             && !self.data_dir.ends_with("user-data")
         {
+            // A desktop manager may have disabled an existing login item.
+            #[cfg(target_os = "linux")]
+            if matches!(startup_linux::snapshot(), Ok(Some(_))) {
+                return;
+            }
             let mut prefs = self.preferences();
             prefs.autostart_enabled = true;
             if let Err(e) = self.save(app, prefs) {
@@ -175,7 +246,7 @@ impl SettingsManager {
             .unwrap_or_default()
     }
     pub fn status(&self, app: &AppHandle) -> ApplicationSettings {
-        let actual = app.autolaunch().is_enabled();
+        let actual = startup_actual(app);
         let mut preferences = self.preferences();
         // Reflect actual OS state even after a user changes login items outside DSC.
         if let Ok(enabled) = actual.as_ref() {
@@ -207,10 +278,13 @@ impl SettingsManager {
             .preferences
             .lock()
             .map_err(|_| "应用偏好状态忙".to_string())?;
-        let previous = app
-            .autolaunch()
-            .is_enabled()
-            .map_err(|e| format!("无法读取开机启动状态：{e}"))?;
+        let previous = match startup_actual(app) {
+            Ok(previous) => previous,
+            // An unrelated .desktop file must not block other preference changes.
+            #[cfg(target_os = "linux")]
+            Err(_) if guard.autostart_enabled == next.autostart_enabled => next.autostart_enabled,
+            Err(e) => return Err(format!("无法读取开机启动状态：{e}")),
+        };
         let startup_backup = if previous != next.autostart_enabled {
             self.reconcile_startup()?;
             Some(startup_snapshot(previous)?)
@@ -219,7 +293,7 @@ impl SettingsManager {
         };
         if previous != next.autostart_enabled {
             update_startup(app, next.autostart_enabled)?;
-            let verified = app.autolaunch().is_enabled().map_err(|e| e.to_string());
+            let verified = startup_actual(app);
             if verified.as_ref().ok() != Some(&next.autostart_enabled) {
                 let rollback = restore_startup(
                     app,
@@ -257,6 +331,20 @@ impl SettingsManager {
 mod tests {
     use super::*;
     #[test]
+    fn mac_login_item_requires_a_persistent_path_that_round_trips_through_plist() {
+        let installed = "/Applications/DSC.app/Contents/MacOS/dsc";
+        let external = "/Volumes/Work Tools/DSC.app/Contents/MacOS/dsc";
+        assert!(check_mac_login_path(installed, false).is_ok());
+        assert!(check_mac_login_path(external, false).is_ok());
+        assert!(check_mac_login_path(external, true).is_err());
+        assert!(check_mac_login_path(
+            "/private/var/folders/x/AppTranslocation/id/d/DSC.app",
+            false
+        )
+        .is_err());
+        assert!(check_mac_login_path("/Applications/R&D/DSC.app", false).is_err());
+    }
+    #[test]
     fn namespace_is_stable_before_and_after_directory_creation() {
         let dir = tempfile::tempdir().unwrap();
         let unresolved = dir.path().join("unused/../selected");
@@ -265,11 +353,12 @@ mod tests {
         assert_eq!(before, namespace_hash(&dir.path().join("selected")));
     }
     #[test]
-    fn defaults_are_hidden_without_autostart() {
+    fn fresh_preferences_match_the_platform_launcher() {
         let dir = tempfile::tempdir().unwrap();
         let manager = SettingsManager::open(dir.path()).unwrap();
         let p = manager.preferences();
-        assert!(p.start_hidden && p.close_to_tray && p.low_power_mode);
+        assert_eq!(p.start_hidden, cfg!(windows));
+        assert!(p.close_to_tray && p.low_power_mode);
         assert!(!p.autostart_enabled);
         assert!(!dir.path().join("application.json").exists());
     }

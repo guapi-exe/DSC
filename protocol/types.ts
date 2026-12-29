@@ -14,23 +14,29 @@ export interface CardManifest {
   permissions: Permission[]; settings: CardSetting[];
   surfaces?: Array<'preview' | 'detail'>;
 }
-export interface InstalledCard { manifest: CardManifest; enabled: boolean; builtin: boolean; settings: Record<string, unknown>; source?: string; lastError?: string }
+export interface InstalledCard { manifest: CardManifest; enabled: boolean; builtin: boolean; settings: Record<string, unknown>; source?: string; modules?: Record<string,string>; lastError?: string }
 export interface SceneNode {
-  id: string; type: 'text' | 'rect' | 'line' | 'progress' | 'sparkline' | 'bars' | 'icon' | 'heatmap' | 'usage-chart';
+  id: string; type: 'text' | 'rect' | 'line' | 'progress' | 'sparkline' | 'bars' | 'icon' | 'heatmap' | 'avatar' | 'usage-chart';
   x: number; y: number; width?: number; height?: number;
   text?: string; color?: string; background?: string; fontSize?: number;
   radius?: number; value?: number; values?: number[]; opacity?: number;
   motion?: 'selection' | 'action-focus'; focusInset?: number;
   align?: 'left' | 'center' | 'right'; strokeWidth?: number;
-  centered?: boolean; knobRadius?: number;
-  icon?: 'monitor' | 'copy' | 'wifi' | 'sun' | 'volume-2' | 'moon' | 'settings' | 'x' | 'chevron-left' | 'clock' | 'hourglass' | 'timer' | 'alarm-clock' | 'cpu' | 'memory-stick' | 'thermometer' | 'activity' | 'network' | 'file-text' | 'square-check' | 'timer-reset' | 'minus' | 'plus' | 'circle-play' | 'gpu' | 'fan' | 'arrow-down' | 'arrow-up' | 'map-pin' | 'chevron-right' | 'chevron-down' | 'refresh-cw' | 'wind' | 'droplet' | 'waves' | 'thermometer-sun' | 'cloud' | 'cloud-sun' | 'cloud-moon' | 'cloud-rain' | 'cloud-snow' | 'cloud-fog' | 'cloud-lightning' | 'cloud-rain-wind' | 'sunrise' | 'sunset' | 'gauge' | 'eye' | 'search' | 'check' | 'delete' | 'locate-fixed' | 'umbrella' | 'navigation-2' | 'wx-coast';
+  centered?: boolean; knobRadius?: number; revision?: number;
+  icon?: 'wind' | 'cloud' | 'eye' | 'github' | 'git-merge' | 'git-pull-request' | 'git-commit-horizontal' | 'git-branch' | 'git-fork' | 'star' | 'book-marked' | 'circle-dot' | 'message-square' | 'package' | 'server' | 'hard-drive' | 'lightbulb' | 'house' | 'plug' | 'door-open' | 'pin' | 'layers' | 'bell' | 'power' | 'calendar-days' | 'circle-alert' | 'wifi-off' | 'printer-3d' | 'droplet' | 'gauge' | 'check' | 'monitor' | 'copy' | 'wifi' | 'sun' | 'volume-2' | 'moon' | 'settings' | 'x' | 'chevron-left' | 'clock' | 'hourglass' | 'timer' | 'alarm-clock' | 'cpu' | 'memory-stick' | 'thermometer' | 'activity' | 'network' | 'file-text' | 'square-check' | 'timer-reset' | 'minus' | 'plus' | 'circle-play' | 'gpu' | 'fan' | 'arrow-down' | 'arrow-up' | 'pause' | 'list' | 'layout-grid' | 'maximize' | 'minimize' | 'volume-x' | 'gamepad-2' | 'library' | 'play' | 'heart' | 'info' | 'history' | 'trophy' | 'shuffle' | 'chevron-right' | 'chevron-down' | 'refresh-cw' | 'music' | 'skip-back' | 'skip-forward' | 'disc-3' | 'repeat' | 'repeat-1' | 'map-pin' | 'waves' | 'thermometer-sun' | 'cloud-sun' | 'cloud-moon' | 'cloud-rain' | 'cloud-snow' | 'cloud-fog' | 'cloud-lightning' | 'cloud-rain-wind' | 'sunrise' | 'sunset' | 'search' | 'delete' | 'locate-fixed' | 'umbrella' | 'navigation-2' | 'wx-coast';
   rangeMin?: number; rangeMax?: number; xValues?: number[];
   palette?: string[]; startWeekday?: number; cellGap?: number;
-  series?: SceneSeries[]; variant?: 'stacked' | 'candles'; bucketSize?: number;
+  series?: SceneSeries[]; variant?: 'stacked' | 'candles' | 'ring'; bucketSize?: number;
 }
 export interface SceneSeries { label: string; color: string; values: number[] }
 export interface CardAction { id: string; x: number; y: number; width: number; height: number; label?: string; tabSelected?: boolean; navigation?: 'home'; clock?: ClockAction; notes?: NotesAction; printer?: LocalPrinterAction }
-export interface CardScene { width: number; height: number; background: string; nodes: SceneNode[]; actions?: CardAction[] }
+/** Half-open node/action ranges inside one vertically clipped viewport. Scene pixels. */
+export interface SceneScroll {
+  key: string; top: number; height: number; extent: number; offset: number;
+  minOffset: number; maxOffset: number; nodeStart: number; nodeEnd: number; actionStart: number; actionEnd: number
+}
+export type CardDataStatus = 'loading'|'ready'|'cached'|'stale'|'offline'|'error'|'unconfigured';
+export interface CardScene { dataStatus?: CardDataStatus; scroll?: SceneScroll; width: number; height: number; background: string; nodes: SceneNode[]; actions?: CardAction[] }
 /** Disjoint buckets: inputTokens excludes cache reads/writes. */
 export interface UsageSplit { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }
 export interface UsageModel { model: string; requests: number; totalTokens: number; costUsd: string | null; split?: UsageSplit | null }
@@ -76,11 +82,23 @@ export interface SystemInfo {
 }
 export interface SecondaryDisplaySettings { mode: 'wired' | 'wireless'; profile: 'quality' | 'balanced' | 'fast' | 'original'; fpsLimit: 30 | 45 | 60 }
 export interface DataSnapshot {
+  cardStatus?: Record<string,CardDataStatus>;
   schemaVersion: 1; receivedAt: string | null; demo?: boolean; usage: UsageSummary;
   conversations: ConversationSummary[]; stocks: StockQuote[]; audio: AudioLevel;
   system: SystemInfo;
 }
+export interface ScreenAppearance {
+  accent: string; tint: string; wallpaper: string; shade: number;
+  motion: 'fluid' | 'quick' | 'reduced'; radius: 10 | 20 | 30;
+}
+/** Cell is a global zero-based anchor on a two-column, four-cell page. */
+export type HomeSize = 'small' | 'wide' | 'tall' | 'full';
+export type HomePlacement = {cell:number; size: HomeSize};
+export type HomeGrid = Record<string, HomePlacement>;
+export interface GridLayout { landscape?: HomeGrid; portrait?: HomeGrid }
 export interface DeviceSettings {
+  gridLayout?: GridLayout;
+  appearance?: ScreenAppearance;
   mode: Mode; brightness: number; speakerVolume?: number | null; rotation: 0 | 90 | 180 | 270; theme: 'dark' | 'light';
   layout: 'single' | 'grid'; activeCardId: string; cardOrder: string[];
   cardSpans?: Record<string, 1 | 2 | 4>; quietNotifications?: boolean;
@@ -106,8 +124,8 @@ export interface TouchInput { type: 'touch'; phase: 'down' | 'move' | 'up' | 'ca
  * get_integration_status() -> {stockSecretConfigured:boolean,deviceTokenConfigured:boolean}
  * set_card_enabled({id: string, enabled: boolean}) -> AppState
  * save_card_settings({id: string, settings: object}) -> AppState
- * get_card_source({id: string}) -> {manifest: CardManifest, source: string}
- * save_custom_card({manifest: CardManifest, source: string}) -> AppState
+ * get_card_source({id: string}) -> {manifest: CardManifest, source: string, modules: Record<string,string>}
+ * save_custom_card({manifest: CardManifest, source: string, modules?: Record<string,string>}) -> AppState
  * remove_custom_card({id: string}) -> AppState
  * render_card_preview({id: string, width: number, height: number, source?: string}) -> CardScene
  * dispatch_card_event({id: string, event: CardEvent}) -> CardScene

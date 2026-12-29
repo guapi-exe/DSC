@@ -2,8 +2,14 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 
 
 export const desktopRuntime = isTauri();
-// Native desktop capture currently ships with the Windows app only.
-export const canSendDesktop = !desktopRuntime || ['windows', 'win32'].includes(import.meta.env.DSC_HOST);
+// Only a dedicated DSC virtual monitor may be shared without a foreground action.
+const host = (import.meta.env.DSC_HOST || '').toLowerCase();
+export const hostPlatform = !desktopRuntime ? '浏览器' :
+  ['windows','win32'].includes(host) ? 'Windows' : ['macos','darwin'].includes(host) ? 'macOS' :
+  host === 'linux' ? 'Linux' : '桌面端';
+export const canAutoExtend = !desktopRuntime || hostPlatform === 'Windows';
+export const canSendDesktop = canAutoExtend || hostPlatform === 'macOS' || hostPlatform === 'Linux';
+export const trayName = hostPlatform === 'macOS' ? '菜单栏' : '系统托盘';
 
 export async function command<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!desktopRuntime) {

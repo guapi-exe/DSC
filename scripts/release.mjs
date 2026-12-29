@@ -83,6 +83,8 @@ function aggregate(out) {
   const version = taggedVersion();
   const targets = {};
   const wanted = new Set();
+  // Android uses its own installation certificate; never advertise an APK to the desktop updater.
+  if (!version.includes('-')) wanted.add(`DSC-${version}-android-universal.apk`);
   for (const [platform, [first, ...others]] of Object.entries(platforms)) {
     const base = 'DSC-' + version + '-' + platform;
     const file = base + first;

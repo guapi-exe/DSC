@@ -1,4 +1,7 @@
 node_modules/
+__pycache__/
+*.py[cod]
+/.build/
 dist/
 target/
 **/src-tauri/gen/
@@ -9,6 +12,13 @@ target/
 *.key
 *.pem
 *.p12
+*.p8
+*.mobileprovision
+*.keystore
+*.jks
+*.keychain-db
+*.idsig
+key.properties
 *.pfx
 *.der
 *.sig

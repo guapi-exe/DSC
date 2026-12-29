@@ -6,6 +6,7 @@ use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+use tauri::utils::config::BundleType;
 
 const API: &str = "https://api.github.com/repos/guapi-exe/DSC/releases";
 pub(super) const RELEASES: &str = "https://github.com/guapi-exe/DSC/releases";
@@ -89,13 +90,31 @@ impl Platform {
             ("windows", "x86_64") => ("windows-x86_64", ".exe", signed),
             ("macos", "aarch64") => ("darwin-aarch64", ".dmg", signed),
             ("macos", "x86_64") => ("darwin-x86_64", ".dmg", signed),
-            ("linux", "x86_64") if std::env::var_os("APPIMAGE").is_some() => {
-                ("linux-x86_64", ".AppImage", signed)
+            ("linux", "x86_64") => {
+                return Self::linux_x64(
+                    tauri::utils::platform::bundle_type(),
+                    std::env::var_os("APPIMAGE")
+                        .is_some_and(|p| std::path::Path::new(&p).is_absolute()),
+                    signed,
+                )
             }
-            ("linux", "x86_64") => ("linux-x86_64", ".deb", false),
             _ => ("unsupported", "", false),
         };
         Self { id, ext, can_sign }
+    }
+    fn linux_x64(bundle: Option<BundleType>, image_path: bool, signed: bool) -> Self {
+        // Match Tauri's installer selection. A .deb launched by another
+        // AppImage may inherit APPIMAGE; it must never update that image.
+        let image = matches!(bundle, Some(BundleType::AppImage));
+        Self {
+            id: "linux-x86_64",
+            ext: if image || (bundle.is_none() && image_path) {
+                ".AppImage"
+            } else {
+                ".deb"
+            },
+            can_sign: image && image_path && signed,
+        }
     }
 }
 fn valid_sha(s: &str) -> bool {
@@ -339,6 +358,71 @@ mod tests {
     };
     fn release(v: &str, p: Platform) -> Release {
         serde_json::from_value(json!({"tag_name":format!("v{v}"),"prerelease":v.contains('-'),"draft":false,"assets":[{"name":format!("DSC-{v}-{}{}",p.id,p.ext),"size":3,"state":"uploaded"}]})).unwrap()
+    }
+    #[test]
+    fn linux_updates_match_the_installed_bundle_even_with_inherited_environment() {
+        for (bundle, has_path, signed, expected_ext, auto) in [
+            (Some(BundleType::Deb), true, true, ".deb", false),
+            (Some(BundleType::Deb), false, true, ".deb", false),
+            (Some(BundleType::AppImage), true, true, ".AppImage", true),
+            (Some(BundleType::AppImage), true, false, ".AppImage", false),
+            (Some(BundleType::AppImage), false, true, ".AppImage", false),
+            (None, true, true, ".AppImage", false),
+        ] {
+            let platform = Platform::linux_x64(bundle, has_path, signed);
+            let mut candidate = release("2.0.0", platform);
+            candidate.assets.push(Asset {
+                name: format!("{}.sig", candidate.assets[0].name),
+                size: 100,
+                state: "uploaded".into(),
+                digest: None,
+            });
+            let pkg = select(
+                vec![candidate],
+                &Version::new(1, 0, 0),
+                false,
+                platform,
+                true,
+            )
+            .unwrap();
+            assert_eq!(pkg.file, format!("DSC-2.0.0-linux-x86_64{expected_ext}"));
+            assert_eq!(pkg.signed, auto);
+        }
+    }
+    #[test]
+    fn macos_uses_only_signed_archives_and_falls_back_to_the_matching_dmg() {
+        for id in ["darwin-x86_64", "darwin-aarch64"] {
+            let p = Platform {
+                id,
+                ext: ".dmg",
+                can_sign: true,
+            };
+            let archive = format!("DSC-2.0.0-{id}.app.tar.gz");
+            for signed in [true, false] {
+                let mut candidate = release("2.0.0", p);
+                for name in [archive.clone(), format!("{archive}.sig")] {
+                    if !signed && name.ends_with(".sig") {
+                        continue;
+                    }
+                    candidate.assets.push(Asset {
+                        name,
+                        size: 100,
+                        state: "uploaded".into(),
+                        digest: None,
+                    });
+                }
+                let pkg = select(vec![candidate], &Version::new(1, 0, 0), false, p, true).unwrap();
+                assert_eq!(pkg.signed, signed);
+                assert_eq!(
+                    pkg.file,
+                    if signed {
+                        archive.clone()
+                    } else {
+                        format!("DSC-2.0.0-{id}.dmg")
+                    }
+                );
+            }
+        }
     }
     #[test]
     fn channels_and_order() {

@@ -142,6 +142,10 @@ impl PrinterManager {
     fn persist(&self, saved: &Saved) -> Result<()> {
         crate::store::atomic_json(&self.file, saved)
     }
+    pub(crate) async fn hub_states(&self)->Vec<(String,String)>{
+        self.inner.lock().await.saved.printers.iter().filter(|p|p.profile.enabled&&!p.status.stale&&p.status.connection=="online")
+            .map(|p|(p.profile.id.clone(),p.status.state.clone())).collect()
+    }
     pub async fn view(&self) -> Result<PrinterWorkspace> {
         self.workspace(&*self.inner.lock().await)
     }

@@ -1,3 +1,4 @@
+import { RollingValue } from '../RollingValue';
 import ToolBrand from '../ToolBrand';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Clock3, RefreshCw, Send } from 'lucide-react';
@@ -59,9 +60,9 @@ function RatePanel({ summary }: { summary: UsageSummary }) {
     if(time>second-60 && time<=second) { output+=out; total+=all; requests+=count; }
   }
   return <section className="usage-panel usage-rate">
-    <h2>实时输出<span>{!live?'待采集':requests?requests.toLocaleString()+' 条请求':'等待中'}</span></h2>
-    <strong>{live?output.toLocaleString():'—'} <small>TPM</small></strong>
-    <p>{live?'近 60 秒含输入和缓存共 '+total.toLocaleString()+' Token':'等待最近 60 秒的用量记录'}</p>
+    <h2>实时输出<span>{!live?'待采集':requests?<><RollingValue text={requests.toLocaleString()}/> 条请求</>:'等待中'}</span></h2>
+    <strong><RollingValue text={live?output.toLocaleString():'—'}/> <small>TPM</small></strong>
+    <p>{live?<>近 60 秒含输入和缓存共 <RollingValue text={total.toLocaleString()}/> Token</>:'等待最近 60 秒的用量记录'}</p>
     <div className="usage-rate-meta"><span>最近采集</span><time>{formatDate(rate?.updatedAt??summary.collectedAt)}</time></div>
   </section>;
 }
@@ -71,12 +72,12 @@ function Headline({ summary, period }: { summary: UsageSummary; period: UsagePer
   return <div className="usage-hero-grid">
     <section className="usage-panel usage-total">
       <h2>总 Token<span>{rangeNames[period]}</span></h2>
-      <div className="usage-total-number" data-testid="usage-total">{tokenNumber(view.total)}</div>
-      <div className="usage-total-caption"><span>{view.cost === null ? '费用未记录' : '记录费用 $' + view.cost}</span><span>{view.ready ? view.requests.toLocaleString() : '—'} 条请求记录</span></div>
+      <div className="usage-total-number" data-testid="usage-total"><RollingValue text={tokenNumber(view.total)}/></div>
+      <div className="usage-total-caption"><span>{view.cost === null ? '费用未记录' : <>记录费用 $<RollingValue text={view.cost}/></>}</span><span><RollingValue text={view.ready ? view.requests.toLocaleString() : '—'}/> 条请求记录</span></div>
       <div className="usage-composition" aria-label="输入、输出及缓存构成">{view.split && tokenFields.map((field, i) =>
         <i key={field} className={'usage-ink-' + i} style={{ width: (view.split![field] / Math.max(1, view.total || 0) * 100) + '%' }}/>)}</div>
       <div className="usage-components">{tokenFields.map((field, i) => <div key={field} className={'usage-ink-' + i}>
-        <span><i/>{tokenLabels[i]}</span><strong data-testid={'usage-' + field}>{tokenNumber(view.split?.[field])}</strong>
+        <span><i/>{tokenLabels[i]}</span><strong data-testid={'usage-' + field}><RollingValue text={tokenNumber(view.split?.[field])}/></strong>
       </div>)}</div>
       {!view.split && view.ready && <small className="usage-footnote">此范围的构成明细尚未同步。</small>}
     </section>
@@ -87,13 +88,16 @@ function Headline({ summary, period }: { summary: UsageSummary; period: UsagePer
 function DailyStack({period, today, records}: {period: UsagePeriod; today: string; records: Map<string, DayRecord>}) {
   const span = trendSpan(period === 'today' ? '7d' : period === '365d' ? '1y' : period, today);
   const peak = Math.max(0, ...span.map(day => records.get(day)?.total ?? 0));
-  const [selected, select] = useState(span.length - 1);
+  const [selection, setSelection] = useState<{period: UsagePeriod; date: string}>();
+  const match = selection?.period===period ? span.indexOf(selection.date) : -1;
+  const selected = match<0 ? span.length-1 : match;
+  const select = (index:number) => setSelection(index===span.length-1 ? undefined : {period, date:span[index]});
   const current = span[selected], rec = records.get(current);
   const title = (day: string, row?: DayRecord) => day + ' · ' + (row ? tokenNumber(row.total) + ' Token' : '无记录');
   return <section className="usage-panel daily-stack">
-    <header><h2>{period === 'today' ? '近 7 天' : '每日用量'}</h2><output>{title(current, rec)}</output></header>
+    <header><h2>{period === 'today' ? '近 7 天' : '每日用量'}</h2><output>{current} · {rec?<><RollingValue key={current} text={tokenNumber(rec.total)}/> Token</>:'无记录'}</output></header>
     {peak > 0 ? <><div className="daily-bars" tabIndex={0} role="slider" aria-label="每日 Token 用量" aria-valuenow={selected} aria-valuemin={0} aria-valuemax={span.length-1} aria-valuetext={title(current, rec)}
-      onKeyDown={e=>{if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){e.preventDefault(); select(i=>Math.max(0, Math.min(i+(e.key==='ArrowLeft'?-1:1),span.length-1)));}}}>
+      onKeyDown={e=>{if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){e.preventDefault(); select(Math.max(0, Math.min(selected+(e.key==='ArrowLeft'?-1:1),span.length-1)));}}}>
       {span.map((day,index)=>{
         const row=records.get(day);
         const detail=row?.split ? tokenFields.map((f,i)=>tokenLabels[i]+' '+tokenNumber(row.split![f])).join(' · ') : '';
@@ -101,7 +105,7 @@ function DailyStack({period, today, records}: {period: UsagePeriod; today: strin
           {row?.split ? tokenFields.map((f,i)=><i key={f} className={'usage-ink-'+i} style={{height: row.split![f]/peak*100+'%'}}/>) : row && <i style={{height:row.total/peak*100+'%'}}/>}
         </div>;
       })}
-    </div><footer><span>{span[0].slice(5)}</span><span>峰值 {tokenNumber(peak)}</span><span>{today.slice(5)}</span></footer></> : <p>{span.some(d=>records.has(d))?'这段时间没有 Token 用量':'尚未同步每日记录'}</p>}
+    </div><footer><span>{span[0].slice(5)}</span><span>峰值 <RollingValue text={tokenNumber(peak)}/></span><span>{today.slice(5)}</span></footer></> : <p>{span.some(d=>records.has(d))?'这段时间没有 Token 用量':'尚未同步每日记录'}</p>}
   </section>;
 }
 
@@ -137,19 +141,19 @@ function Calendar({ today, records, activity }: { today: string; records: Map<st
       <span className="usage-calendar-symbol"><i data-level="missing"/>无覆盖</span><span className="usage-calendar-symbol"><i data-level="future"/>未来</span>
     </div>
     <div className="usage-year-stats">
-      <div><span>峰值单日</span><strong>{tokenNumber(year.peak)}</strong></div>
-      <div><span>活跃天数</span><strong>{year.known ? year.active : '—'} <small>天</small></strong></div>
-      <div title="按已有覆盖数据的日期计算"><span>已覆盖日均</span><strong>{tokenNumber(year.average)}</strong></div>
+      <div><span>峰值单日</span><strong><RollingValue text={tokenNumber(year.peak)}/></strong></div>
+      <div><span>活跃天数</span><strong><RollingValue text={year.known ? year.active : '—'}/> <small>天</small></strong></div>
+      <div title="按已有覆盖数据的日期计算"><span>已覆盖日均</span><strong><RollingValue text={tokenNumber(year.average)}/></strong></div>
     </div>
   </section>;
 }
 
 function Ranking({ title, rows, total }: { title: string; rows: { name: string; total: number; requests: number }[]; total: number | null }) {
-  return <section className="usage-panel usage-ranking"><h2>{title}<span>{rows.length} 项</span></h2>
+  return <section className="usage-panel usage-ranking"><h2>{title}<span><RollingValue text={rows.length}/> 项</span></h2>
     {rows.length ? <div className="usage-ranking-list">{rows.map((row, i) => <div className="usage-rank" key={row.name + i}>
-      <div><span title={row.name}>{row.name}</span><strong>{tokenNumber(row.total)}</strong></div>
+      <div><span title={row.name}>{row.name}</span><strong><RollingValue text={tokenNumber(row.total)}/></strong></div>
       <div className="usage-rank-track"><span style={{ width: Math.min(100, row.total / Math.max(1, total || 0) * 100) + '%' }}/></div>
-      <small>{row.requests.toLocaleString()} 条请求记录</small>
+      <small><RollingValue text={row.requests.toLocaleString()}/> 条请求记录</small>
     </div>)}</div> : <p className="usage-empty">此范围暂无来源明细</p>}
   </section>;
 }
@@ -218,7 +222,7 @@ function Trend({ range, today, records, history }: { range: TrendRange; today: s
         )}</div></div>
       </div>
       <div className="usage-plot">
-        <div className="usage-y-axis" aria-hidden="true">{[1, .75, .5, .25, 0].map(value => <span key={value}>{chartNumber(value * ceiling)}</span>)}</div>
+        <div className="usage-y-axis" aria-hidden="true">{[1, .75, .5, .25, 0].map(value => <span key={value}><RollingValue text={chartNumber(value * ceiling)}/></span>)}</div>
         <div className="usage-plot-area" onPointerLeave={() => setPosition(null)} onPointerDown={point} onPointerMove={point}>
           <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label={rangeNames[range] + (costMode ? '每日费用，按' : '每日 Token，按') + (dimension === 'tools' ? '工具' : '模型') + (chart === 'bars' ? '堆叠' : '按日用量聚合 K 线')}>
             {[0, 50, 100, 150, 200].map(y => <line key={y} x1="0" x2="1000" y1={y} y2={y} className="usage-grid-line"/>)}
@@ -251,18 +255,18 @@ function Trend({ range, today, records, history }: { range: TrendRange; today: s
         <div className="usage-x-axis">{labels.map(i => <span key={i} style={{ left: (i + .5) / rows.length * 100 + '%' }}>{rows[i].date.slice(5).replace('-', '/')}</span>)}</div>
       </div>
       <div className="usage-chart-caption"><span title={caption}>{caption}</span><span>{chart === 'bars' ? (costMode ? '记录费用 · USD' : '每日 Token') : '每 ' + bucketSize + ' 天一组 · 按日用量聚合'}</span></div>
-      <div className="usage-series-key" aria-label="图例">{series.map(item => <span key={item.key} title={item.label}><i className={'usage-series-' + item.color}/><b>{item.label}</b>{chartNumber(item.value)}<small>{trend.total ? (item.value / trend.total * 100).toFixed(1) + '%' : '—'}</small></span>)}</div>
+      <div className="usage-series-key" aria-label="图例">{series.map(item => <span key={item.key} title={item.label}><i className={'usage-series-' + item.color}/><b>{item.label}</b><RollingValue text={chartNumber(item.value)}/><small><RollingValue text={trend.total ? (item.value / trend.total * 100).toFixed(1) + '%' : '—'}/></small></span>)}</div>
       <small className="usage-chart-note">{costMode ? '仅汇总日志明确记录的美元费用，来源分摊未知。' : !dollars.size ? '所选范围没有记录费用。' : '费用仅统计带金额的记录。'}</small>
     </section>
     <section className="usage-panel usage-daily">
-      <h2>每日明细<span>{rows.length} 天</span></h2>
+      <h2>每日明细<span><RollingValue text={rows.length}/> 天</span></h2>
       <div className="usage-table-scroll"><table><thead><tr><th>日期</th><th>主要{dimension === 'tools' ? '工具' : '模型'}</th><th>Token</th><th>请求数</th><th>记录费用</th><th>较前日</th></tr></thead>
         <tbody>{visible.map(row => {
           const previous = tokenTrend.rows[tokenTrend.rows.indexOf(row) - 1]?.record?.total;
           const delta = row.record && previous != null && previous > 0 ? (row.record.total - previous) / previous * 100 : null;
           return <tr key={row.date}><td>{row.date}</td><td><span className="usage-table-lead">{row.leadColor != null && <i className={'usage-series-' + row.leadColor}/>}<span title={row.lead}>{row.record ? row.lead : '无覆盖数据'}</span></span></td>
-            <td title={row.record?.total.toLocaleString()}>{tokenNumber(row.record?.total)}</td><td>{row.record?.requests?.toLocaleString() ?? '—'}</td>
-            <td>{row.record?.cost != null ? '$' + row.record.cost : '—'}</td><td>{delta === null ? '—' : (delta > 0 ? '+' : '') + delta.toFixed(1) + '%'}</td></tr>;
+            <td title={row.record?.total.toLocaleString()}><RollingValue text={tokenNumber(row.record?.total)}/></td><td><RollingValue text={row.record?.requests?.toLocaleString() ?? '—'}/></td>
+            <td><RollingValue text={row.record?.cost != null ? '$' + row.record.cost : '—'}/></td><td><RollingValue text={delta === null ? '—' : (delta > 0 ? '+' : '') + delta.toFixed(1) + '%'}/></td></tr>;
         })}</tbody></table></div>
       {highestPage > 0 && <div className="usage-pagination"><button className="icon-button" aria-label="上一页每日明细" disabled={!page} onClick={() => setPagination({ range, page: page - 1 })}><ChevronLeft size={16}/></button>
         <span>{page + 1} / {highestPage + 1}</span><button className="icon-button" aria-label="下一页每日明细" disabled={page >= highestPage} onClick={() => setPagination({ range, page: page + 1 })}><ChevronRight size={16}/></button></div>}
@@ -286,7 +290,7 @@ function QuotaWindow({ window: w }: { window: Quota['windows'][number] }) {
     w.remaining != null ? amount(w.remaining) + (w.limit != null ? ' / ' + amount(w.limit) : '') + (w.currency ? ' ' + w.currency : w.unit === 'count' ? ' 单位' : '') :
     percent != null ? amount(percent) + '%' : '—';
   return <div className="usage-quota-window">
-    <div><span>{label}</span><strong>{w.status !== 'unlimited' && value !== '—' ? '剩余 ' : ''}{value}</strong></div>
+    <div><span>{label}</span><strong>{w.status !== 'unlimited' && value !== '—' ? '剩余 ' : ''}<RollingValue text={value}/></strong></div>
     {w.status !== 'unlimited' && percent != null && Number.isFinite(percent) && <div className="usage-meter" role="meter" aria-label={label + ' 剩余额度'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, percent))}>
       <i style={{width: Math.max(0, Math.min(100, percent)) + '%'}}/></div>}
     {w.resetAt && <small>重置于 {formatDate(w.resetAt)}</small>}
@@ -426,12 +430,12 @@ export default function UsagePage() {
         <div className="usage-stat-strip">
           {[[view.ready ? view.active : '—', '活跃天数'],
             [view.ready ? tokenNumber(view.peak) : '—', '峰值单日'],
-            [view.split && hitDenominator ? (view.split.cacheReadTokens / hitDenominator * 100).toFixed(1) + '%' : '—', '输入缓存命中率']].map(([value, label]) => <div key={label}><strong>{value}</strong><span>{label}</span></div>)}
+            [view.split && hitDenominator ? (view.split.cacheReadTokens / hitDenominator * 100).toFixed(1) + '%' : '—', '输入缓存命中率']].map(([value, label]) => <div key={label}><strong><RollingValue text={value}/></strong><span>{label}</span></div>)}
         </div>
       </>}
       {tab === 'sources' && <Quotas quotas={quotas} configure={() => setSettingsOpen(true)} refresh={() => void refreshQuotas()} busy={quotaBusy}/>}
       {tab === 'trends' && <Trend range={range} today={today} records={records} history={u.history}/>}
-      {tab !== 'trends' && <div className="usage-ranking-grid" key={period + '-ranks'}>
+      {tab !== 'trends' && <div className="usage-ranking-grid">
         <Ranking title="按工具" rows={tab === 'overview' ? tools.slice(0, 5) : tools} total={view.total}/><Ranking title="按模型" rows={tab === 'overview' ? models.slice(0, 5) : models} total={view.total}/>
       </div>}
     </div>

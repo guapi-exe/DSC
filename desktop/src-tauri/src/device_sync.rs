@@ -55,6 +55,7 @@ pub(crate) fn select_device(backend:&Backend,info:crate::model::DeviceInfo)->Res
                 p.pending_setting_patch=serde_json::from_value(saved["patch"].clone()).map_err(|e|e.to_string())?;
                 p.removed_card_ids=serde_json::from_value(saved["removed"].clone()).map_err(|e|e.to_string())?;
                 p.card_states=serde_json::from_value(saved["states"].clone()).map_err(|e|e.to_string())?;
+                store::migrate_builtin_cards(p);
             }
         }
         p.state.device=info;p.state.demo_mode=false;Ok(())
@@ -75,6 +76,38 @@ pub(crate) fn merge(base:&Value,local:&Value,remote:&Value)->Value{
     }
     remote.clone()
 }
+// An absent setting in an older desktop manifest is not a deletion on the screen.
+// Start from the remote values and only transfer keys understood by both revisions.
+fn screen_preferences(local: &Value, remote: &Value, merged: &Value) -> Value {
+    let (Some(ours), Some(theirs), Some(changes)) = (
+        local["manifest"]["settings"].as_array(),
+        remote["manifest"]["settings"].as_array(),
+        merged.as_object(),
+    ) else { return remote["settings"].clone() };
+    let mut out = remote["settings"].as_object().cloned().unwrap_or_default();
+    for entry in theirs {
+        let Ok(def) = serde_json::from_value::<crate::model::CardSetting>(entry.clone()) else { continue };
+        if !ours.iter().any(|item| item["key"] == def.key && item["type"] == def.kind) { continue; }
+        if let Some(value) = changes.get(&def.key) {
+            if store::validate_setting(&def, value).is_ok() {
+                out.insert(def.key, value.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+// A screen and the desktop can legitimately ship different revisions. Only copy
+// preferences the other revision actually declares; never import executable code.
+fn merge_builtin_prefs(local:&mut InstalledCard, remote:&Value) {
+    if let Some(on)=remote["enabled"].as_bool(){local.enabled=on;}
+    let Some(received)=remote["settings"].as_object() else{return};
+    for def in &local.manifest.settings {
+        if let Some(value)=received.get(&def.key) {
+            if store::validate_setting(def,value).is_ok(){local.settings.insert(def.key.clone(),value.clone());}
+        }
+    }
+}
 fn summary(card:&InstalledCard)->Value{
     let source=card.source.as_deref().unwrap_or("").replace("\r\n","\n");
     json!({"manifest":card.manifest,"enabled":card.enabled,"settings":card.settings,"builtin":card.builtin,
@@ -87,13 +120,18 @@ fn settings_from(value:&Value)->Result<DeviceSettings>{
 }
 async fn shared_states(s:&AppState, remote:&Value, base:&Value, local:&Value)->Result<(Value,Value)>{
     let mut states=json!({});
+    // Keep old local game progress private even when its desktop entry is retired.
+    if local["pocket"].is_object() && !s.cards.iter().any(|c| c.manifest.id == "pocket" && !c.builtin){
+        states["pocket"]=local["pocket"].clone();
+    }
     let mut hashes=json!({});
     let Some(entries)=remote["stateHashes"].as_object() else{return Ok((local.clone(),Value::Null))};
     for (id,hash) in entries{
-        if id=="weather" && remote["cards"][id]["builtin"]==true {continue;} // Transient keyboard and navigation only.
         if !store::valid_id(id)||!hash.as_str().is_some_and(|h|h.len()==64&&h.bytes().all(|b|b.is_ascii_hexdigit())){
             return Err("设备返回无效卡片状态摘要".into());
         }
+        if store::retired_builtin(id) && remote["cards"][id]["builtin"]!=false {continue;}
+        if id=="weather" && remote["cards"][id]["builtin"]==true {continue;} // Transient keyboard and navigation only.
         let route=format!("/v1/sync/states/{id}");
         let previous=&base["states"][id];
         let changed=base["stateHashes"][id]!=*hash||!previous.is_object();
@@ -161,6 +199,7 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
         return Err("设备暂不支持定时屏保或关闭背光，请先更新设备固件".into());
     }
     if let Some(map)=old["settings"].as_object_mut(){
+        map.entry("appearance").or_insert_with(||json!(crate::model::ScreenAppearance::default()));
         map.entry("idlePolicy").or_insert_with(||json!(crate::display::IdlePolicy::default()));
     }
     let mut cards=state.cards.clone();
@@ -173,6 +212,8 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
         if !store::valid_id(id){return Err("设备返回无效卡片标识".into())}
         let local=local_cards.get(id).unwrap_or(&Value::Null);
         let other=&remote["cards"][id];
+        // Older firmware may still advertise a retired built-in. Leave its files alone.
+        if other["builtin"]==true && store::retired_builtin(id) {continue;}
         let base=&old["cards"][id];
         let mut want=if removed.contains(id)&&!other["builtin"].as_bool().unwrap_or(false){Value::Null}
             else if old.is_null()&&other.is_object(){other.clone()}
@@ -182,17 +223,23 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
         if other["builtin"]==true {
             if !want.is_object(){want=other.clone();}
             for key in ["manifest","sourceHash","builtin"]{want[key]=other[key].clone();}
-            // An older built-in card may not support the new desktop defaults yet.
-            if local["manifest"]["settings"] != other["manifest"]["settings"] {
-                if let Some(values) = want["settings"].as_object_mut() {
-                    let schema = other["manifest"]["settings"].as_array();
-                    values.retain(|key, _| schema.is_some_and(|defs| defs.iter().any(|s| s["key"].as_str() == Some(key.as_str()))));
-                }
-            }
+            want["settings"]=screen_preferences(local,other,&want["settings"]);
+        }else if id=="calendar" && local["builtin"]==true && want.is_object(){
+            // Older screens can install the offline calendar as a plain Lua card.
+            // Do not claim firmware privileges or replace a matching user card.
+            want["builtin"]=Value::Bool(false);
         }else if other.is_null()&&local["builtin"]==true{
             want=Value::Null;
         }
-        if &want!=local || &want!=other{
+        if other["builtin"]==true && local["builtin"]==true {
+            if &want!=other {
+                crate::card_photo::prepare(backend,&state,id,&want,other).await?;
+                reconcile_card(&state,id,&want,other,state.cards.iter().find(|c|&c.manifest.id==id)).await?;
+            }
+            if let Some(card)=cards.iter_mut().find(|c|&c.manifest.id==id){merge_builtin_prefs(card,&want);}
+        }else if other.is_null() && local["builtin"]==true && want.is_null() {
+            // Keep the local resource if this firmware does not yet provide it.
+        }else if &want!=local || &want!=other{
             let row=reconcile_card(&state,id,&want,other,state.cards.iter().find(|c|&c.manifest.id==id)).await?;
             if let Some(index)=cards.iter().position(|c|&c.manifest.id==id){
                 if let Some(row)=row{cards[index]=row}else{cards.remove(index);}
@@ -215,6 +262,7 @@ pub(crate) async fn exchange_locked(backend:&Backend)->Result<SyncProtocol>{
         for (k,v) in target_settings.as_object().ok_or("无效设置")? {
             if *v!=remote_settings[k]&&!v.is_null(){wire[k]=v.clone();}
         }
+        store::filter_card_refs(wire.as_object_mut().ok_or("设备设置格式不兼容")?, &cards, |id| acknowledged.get(id).is_some());
         let result=call(&state,Method::POST,"/v1/sync/settings",Some(json!({"expected":raw,"value":wire}))).await?;
         settings=settings_from(&result)?;
     }
@@ -265,5 +313,25 @@ pub(crate) async fn sync_now_locked(backend: &Backend) -> Result<&'static str> {
             }
             Ok("已发送到设备，升级设备软件后可自动双向同步")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rollback_keeps_screen_only_and_incompatible_preferences() {
+        let density = json!({"key":"dscDensity","label":"密度","type":"select","options":["compact","standard"]});
+        let tick = json!({"key":"tick","label":"秒针","type":"boolean"});
+        let accent = json!({"key":"dscAccent","label":"强调色","type":"select","options":["teal","auto"]});
+        let screen = json!({"manifest":{"settings":[density,tick,accent]},
+            "settings":{"tick":false,"dscDensity":"standard","dscAccent":"teal"}});
+        let old = json!({"manifest":{"settings":[density,tick]},
+            "settings":{"tick":true,"dscDensity":"detailed","obsolete":"ignored"}});
+        let candidate = merge(&screen,&old,&screen);
+        assert_eq!(screen_preferences(&old,&screen,&candidate["settings"]),
+            json!({"tick":true,"dscDensity":"standard","dscAccent":"teal"}));
+        assert_eq!(screen_preferences(&Value::Null,&screen,&Value::Null),screen["settings"]);
     }
 }

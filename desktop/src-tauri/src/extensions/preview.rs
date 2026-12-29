@@ -26,6 +26,7 @@ pub(super) fn card_scene(
     theme: &str,
     width: u32,
     height: u32,
+    surface: Option<&str>,
 ) -> Result<CardScene> {
     let mut app = AppState::default();
     app.demo_mode = true;
@@ -59,11 +60,12 @@ pub(super) fn card_scene(
         last_error: None,
     };
     let mut context = model::card_context(&app, &installed, Object::new(), width, height);
+    if let Some(s) = surface { context["surface"] = serde_json::json!(s); }
     if card.manifest.permissions.iter().any(|p| p == "clock") {
         context["now"] = serde_json::json!("2026-01-01T12:00:00+00:00");
         context["epochSeconds"] = serde_json::json!(1767268800u64);
     }
-    lua::render(&card.source, context, None).map(|(scene, _)| scene)
+    lua::render(&crate::card_modules::bundle(&card.source, &card.modules)?, context, None).map(|(scene, _)| scene)
 }
 fn svg_start(width: u32, height: u32, background: &str) -> String {
     format!(

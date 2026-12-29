@@ -1,8 +1,14 @@
 # DSC 卡片 SDK v1
 
-卡片是安装在设备上的两个文件：`manifest.json` 和 `card.lua`。T113 上的 C/Lua/LVGL 运行时负责执行、显示和响应滚轮。Windows 上位机通过同版本 Lua 预览卡片，并传送安装包和配置。React 只用于上位机管理界面。
+卡片以 `manifest.json` 描述信息和权限，入口为 `card.lua`，可选 `modules/` 目录。上位机负责编辑、预览和同步，实体屏独立运行卡片，响应触摸与滚轮。
 
 ## 从示例开始
+
+两个示例都声明 `preview` 和 `detail`，默认使用 `dscDensity: "detailed"`。小卡概括当前状态，详情保留同一对象并提供操作。通过 `ctx.surface` 选界面，通过 `ctx.settings.dscDensity` 选信息量。按精简、标准、详细三档分别检查这两个界面；保留用户选择和原有事件。具体尺寸、布局和验收要求见 [卡片规范](../protocol/card-kit.md)。
+
+长列表、滑动手势及自定义主题见 [主页与连续滚动](DESK-FLOW.md)。
+
+开发带滚轮、触屏和详情页的卡片，可直接用 [DSC UI 组件与卡片服务](CARD-SERVICES.md) 和 `examples/ui-starter/`。用 `python tools/pack_card.py examples/ui-starter --with-ui --output dist/ui-starter.t113card.zip` 打包，或复制 `protocol/card-ui.lua` 到自己的 `modules/ui.lua`。
 
 复制 `examples/hello-desk/`，修改卡片 ID、名称和 Lua，再打包：
 
@@ -13,6 +19,39 @@ python tools/pack_card.py examples/hello-desk --output dist/hello-desk.card.zip
 在 Tauri 上位机的卡片管理中导入 ZIP，或者在界面工坊编辑后保存。连接设备后同步。这个示例只依赖本机时钟和状态存储，不需要网络或电脑。
 
 Manifest 的机器可读规范在 `protocol/card.schema.json`，完整接口在 `protocol/types.ts`。ID 使用 2–48 个小写英文字母、数字和短横线，首字符必须是字母。入口固定为 `card.lua`。版本号由作者管理。
+
+## 一个卡片用多个 Lua 文件
+
+[今日进度](../examples/modular-day)把数据、配色、小卡片和详情分开。入口 `card.lua` 只负责组装：
+
+```lua
+local day = require("day")                 -- modules/day.lua
+local preview = require("views.preview")   -- modules/views/preview.lua
+local detail = require("views.detail")     -- modules/views/detail.lua
+return {
+  render = function(ctx)
+    local view = ctx.surface == "detail" and detail or preview
+    return view(ctx, day(ctx.now))
+  end
+}
+```
+
+在「卡片 → 卡片编辑器 → Lua」中新建模块，名称填 `views.detail`。文件选择器会显示路径。各模块可相互引用，建议返回函数或表。一次调用中相同模块只执行一次，跨调用的持久数据仍通过卡片状态保存。`require` 只识别包内声明过的模块，不能读磁盘、装系统库或循环依赖。
+
+```sh
+python tools/pack_card.py examples/modular-day --output dist/modular-day.t113card.zip
+python tools/pack_card.py examples/modular-day --legacy --output dist/modular-day-legacy.zip
+```
+
+默认 ZIP 保留 `modules/` 目录，可导出再编辑。`--legacy` 只给需要双文件包的旧上位机。同步时上位机也会把入口和模块合成一段 Lua；设备不需要文件加载权限。请分别预览小卡片和详情再发布。MCP 扩展中的 `card.modules` 使用模块名到源码的映射，见[扩展与侧栏](EXTENSIONS.md)。
+
+每个卡片最多 32 个模块。模块名最多 80 个字符、6 段，以点分隔；每段符合 `[a-z_][a-z0-9_]*`，避开 Windows 保留设备名。源码用 UTF-8。入口、模块和加载代码合计最多 128 KiB。目录内仅放常规 `.lua` 文件，不能使用路径跳转或符号链接。
+
+## 维护内置卡片
+
+打印机卡片的开发入口在 `card-sources/printers/card.lua`。公共绘图、状态处理和各个详情页分别放在 `modules/` 及 `modules/views/`。编辑后运行 `python tools/build_builtin_modules.py` 更新 `cards/printers/card.lua`，打包前用 `python tools/build_builtin_modules.py --check` 检查一致性。统一导航用 `python tools/sync_detail_navigation.py` 更新。
+
+`cards/printers/card.lua` 是提供给安装程序和固件的兼容文件，不要直接编辑。自制卡片请使用上述普通项目目录；内置打印机控制权限只属于原卡片。
 
 ## Lua 接口
 
@@ -128,7 +167,7 @@ API Key、配对令牌、文件系统和任意网络访问不向 Lua 开放。�
 
 ## 运行限制
 
-单张源码不超过 128 KiB；每次 Lua 调用最多 4 MiB 分配和约 20 万条 Lua 指令；场景最多 256 个节点，每个图表最多 512 个样本；持久状态不超过 64 KiB。`refreshMs` 最小 33 ms，实际还受设备全局 FPS 上限约束。
+整包 Lua 源码不超过 128 KiB；每次 Lua 调用最多 4 MiB 分配和约 20 万条 Lua 指令；场景最多 256 个节点，每个图表最多 512 个样本；持久状态不超过 64 KiB。`refreshMs` 最小 33 ms，实际还受设备全局 FPS 上限约束。
 
 只允许基础库、`math`、`string`、`table`、`utf8` 的安全部分。无 `io`、`os`、`package`、`debug`、任意 `require`、`dofile`、`loadfile`、`load`。为了确保预算错误能终止调用，不提供 `pcall`、`xpcall` 和协程。不要用无限循环模拟计时器。
 
@@ -146,3 +185,7 @@ t113-desk --cards cards --state /tmp/desk-preview --render ai-usage --output ai.
 ```
 
 第一条输出真实 Lua 场景 JSON；第二条生成 LVGL 像素结果。示例快照仅为演示。上位机正常启动默认不加载它。
+
+## 卡片设置与诊断
+
+[卡片个性化与性能读数](card-performance.md)：小卡与详情预览、指标排序、背景图片、图表样式及逐卡实机采样。

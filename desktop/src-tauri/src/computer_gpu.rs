@@ -1,8 +1,9 @@
-//! Optional NVIDIA counters. Load only the driver in the system directory.
+//! Optional NVIDIA counters. Load the system driver without a build-time dependency.
 //! The module and the NVML session live on the sampler worker, never on the UI thread.
 use super::Gpu;
 use std::{ffi::c_void, ptr};
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
     fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
@@ -13,7 +14,10 @@ struct Module(*mut c_void);
 impl Drop for Module {
     fn drop(&mut self) {
         unsafe {
+            #[cfg(windows)]
             FreeLibrary(self.0);
+            #[cfg(target_os = "linux")]
+            libc::dlclose(self.0);
         }
     }
 }
@@ -61,18 +65,29 @@ impl Drop for Driver {
 }
 impl Driver {
     pub(super) fn open() -> Option<Self> {
+        #[cfg(windows)]
         const SYSTEM32: u32 = 0x800;
+        #[cfg(windows)]
         let path: Vec<_> = "nvml.dll\0".encode_utf16().collect();
         // All pointers are resolved against the same module, held until after shutdown.
         unsafe {
+            #[cfg(windows)]
             let lib = LoadLibraryExW(path.as_ptr(), ptr::null_mut(), SYSTEM32);
+            #[cfg(target_os = "linux")]
+            let lib = libc::dlopen(
+                c"libnvidia-ml.so.1".as_ptr(),
+                libc::RTLD_NOW | libc::RTLD_LOCAL,
+            );
             if lib.is_null() {
                 return None;
             }
             let module = Module(lib);
             macro_rules! entry {
                 ($name:literal,$ty:ty) => {{
+                    #[cfg(windows)]
                     let raw = GetProcAddress(lib, concat!($name, "\0").as_ptr().cast());
+                    #[cfg(target_os = "linux")]
+                    let raw = libc::dlsym(lib, concat!($name, "\0").as_ptr().cast()).cast_const();
                     if raw.is_null() {
                         None
                     } else {

@@ -1,0 +1,39 @@
+.dsc-roll {
+  display: inline-block;
+  white-space: pre;
+  vertical-align: baseline;
+}
+.dsc-roll > bdi {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  clip-path: inset(max(0px, 50% - .48em) -.08em);
+  vertical-align: baseline;
+  --direction: 1;
+}
+.dsc-roll > bdi[data-dir="-1"] { --direction: -1; }
+.dsc-roll > bdi::before, .dsc-roll > bdi > bdi { grid-area: 1 / 1; text-align: left; }
+.dsc-roll > bdi::before {
+  content: attr(data-old);
+  animation: dsc-digit-out var(--roll-ms) cubic-bezier(.333, 0, .667, 1) both;
+}
+.dsc-roll > bdi > bdi {
+  animation: dsc-digit-in var(--roll-ms) cubic-bezier(.333, 0, .667, 1) both;
+}
+.dsc-roll > [data-width] { animation: dsc-place var(--roll-ms) ease both; }
+.dsc-roll > [data-width="leave"] { animation-direction: reverse; }
+@keyframes dsc-place { from { max-width: 0; } to { max-width: 1em; } }
+@keyframes dsc-digit-out {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(calc(-.96em * var(--direction))); opacity: 0; }
+}
+@keyframes dsc-digit-in {
+  from { transform: translateY(calc(.96em * var(--direction))); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsc-roll > bdi::before { visibility: hidden; }
+  .dsc-roll > bdi, .dsc-roll > bdi::before, .dsc-roll > bdi > bdi { animation: none; }
+}
+/* An empty outgoing grid item otherwise aligns by its bottom edge,
+   moving the whole row when a reading gains a place. */
+.dsc-roll > bdi[data-old=""]::before { content: "\200b"; }

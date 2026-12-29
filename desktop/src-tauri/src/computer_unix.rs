@@ -1,6 +1,64 @@
 //! Optional v3 hardware data. No command execution or administrator access.
-use super::Sensors;
-use std::ffi::CStr;
+use super::{Gpu, Sensors};
+use std::{collections::BTreeMap, ffi::CStr, time::Instant};
+#[cfg(target_os = "linux")]
+#[path = "computer_linux.rs"]
+mod platform;
+#[cfg(target_os = "macos")]
+#[path = "computer_macos.rs"]
+mod platform;
+#[cfg(target_os = "macos")]
+pub(super) use platform::links;
+
+type Drives = BTreeMap<String, (u64, u64)>;
+#[derive(Default)]
+pub(super) struct Host {
+    previous: Option<(Instant, Drives)>,
+    native: platform::Native,
+}
+impl Host {
+    pub(super) fn sample(&mut self) -> (Gpu, Sensors) {
+        let mut sensors = sample();
+        let mut drives = Drives::new();
+        let gpu = self.native.read(&mut sensors, &mut drives);
+        let now = Instant::now();
+        if let Some((previous, old)) = &self.previous {
+            if let Some((r, w)) = rates(old, &drives, now.duration_since(*previous).as_secs_f64()) {
+                sensors.disk_read = Some(r);
+                sensors.disk_write = Some(w);
+            }
+        }
+        self.previous = Some((now, drives));
+        (gpu, sensors)
+    }
+}
+
+fn rates(old: &Drives, new: &Drives, seconds: f64) -> Option<(u64, u64)> {
+    if !(0.05..=8.).contains(&seconds) || old.is_empty() || !old.keys().eq(new.keys()) {
+        return None;
+    }
+    let (read, write) = new
+        .iter()
+        .try_fold((0u64, 0u64), |(r, w), (name, (a, b))| {
+            let (x, y) = old[name];
+            Some((
+                r.checked_add(a.checked_sub(x)?)?,
+                w.checked_add(b.checked_sub(y)?)?,
+            ))
+        })?;
+    let rate = |n: u64| {
+        let v = (n as f64 / seconds).round();
+        (v <= 1e14).then_some(v as u64)
+    };
+    Some((rate(read)?, rate(write)?))
+}
+
+fn gpu_name(raw: &str) -> Option<[u8; 32]> {
+    let name = model(raw)?;
+    let mut bytes = [0; 32];
+    bytes[..name.len()].copy_from_slice(name.as_bytes());
+    Some(bytes)
+}
 
 fn model(raw: &str) -> Option<String> {
     // Firmware accepts at most 32 printable ASCII bytes.
@@ -124,6 +182,17 @@ pub(super) fn sample() -> Sensors {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drive_rates_reset_on_resume_hotplug_and_counter_reset() {
+        let old = Drives::from([("a".into(), (500, 100)), ("b".into(), (100, 100))]);
+        let mut new = Drives::from([("a".into(), (600, 350)), ("b".into(), (500, 100))]);
+        assert_eq!(rates(&old, &new, 1.25), Some((400, 200)));
+        assert_eq!(rates(&old, &new, 9.), None);
+        new.insert("b".into(), (10, 100));
+        assert_eq!(rates(&old, &new, 1.), None);
+        new.remove("b");
+        assert_eq!(rates(&old, &new, 1.), None);
+    }
     #[test]
     fn native_readings_fit_screen_protocol() {
         assert_eq!(model("  Apple   M4 Pro\0").as_deref(), Some("Apple M4 Pro"));

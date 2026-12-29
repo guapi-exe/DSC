@@ -1,3 +1,4 @@
+import { RollingValue } from '../RollingValue';
 import { zoneFormat, zoneLabel } from '../zones';
 import { useEffect, useState } from 'react';
 import type { BoardAudioStatus, DashboardMetric, DashboardWidget, UsageAnalysis, UsageTotals } from '../../../protocol/workspace';
@@ -10,13 +11,13 @@ export function AudioMeter({ audio }: { audio:BoardAudioStatus|null }) {
   if (!audio?.available || !audio.capturing || !audio.levels.available) return <p className="widget-empty">{audio?.error || '没有来自设备的实时电平。'}</p>;
   return <div>{(['rms','peak'] as const).map(key=>{
     const value = Math.max(0,Math.min(1,audio.levels[key]));
-    return <div className="audio-level-row" key={key}><span>{key==='rms'?'平均':'峰值'}</span><meter aria-label={key==='rms'?'平均电平':'峰值电平'} value={value} min={0} max={1} /><b>{Math.round(value*100)}%</b></div>;
+    return <div className="audio-level-row" key={key}><span>{key==='rms'?'平均':'峰值'}</span><meter aria-label={key==='rms'?'平均电平':'峰值电平'} value={value} min={0} max={1} /><b><RollingValue text={Math.round(value*100)}/>%</b></div>;
   })}</div>;
 }
 function Clock({ seconds, zone }: { seconds:boolean; zone:string }) {
   const visible=useWindowVisible(), [now,setNow]=useState(()=>new Date());
   useEffect(()=>{if(!visible)return;setNow(new Date());const timer=setInterval(()=>setNow(new Date()),seconds?1000:15000);return()=>clearInterval(timer);},[visible,seconds]);
-  return <><time className="widget-number">{zoneFormat(zone,now,{hour:'2-digit',minute:'2-digit',...(seconds&&{second:'2-digit'}),hour12:false})}</time><p className="widget-note">{zoneFormat(zone,now,{})} · {zoneLabel(zone,+now)}</p></>;
+  return <><time className="widget-number"><RollingValue clock text={zoneFormat(zone,now,{hour:'2-digit',minute:'2-digit',...(seconds&&{second:'2-digit'}),hour12:false})}/></time><p className="widget-note">{zoneFormat(zone,now,{})} · {zoneLabel(zone,+now)}</p></>;
 }
 function numeric(values:UsageTotals|undefined,metric:DashboardMetric) {
   if(!values || !metricsBySource.usage.includes(metric))return null;
@@ -50,17 +51,17 @@ export function WidgetContent({widget,usage,audio,app}:Props) {
       value=typeof raw==='number'?raw:null;
     }
     if(binding.source==='audio' && audio?.available && audio.capturing && audio.levels.available && (metric==='rms'||metric==='peak'))value=audio.levels[metric];
-    return <><strong className="widget-number">{format(value,metric,options.format)}</strong>{(note||binding.source==='device')&&<p className="widget-note">{binding.source==='device'&&!app.device.connected?'设备未连接':note}</p>}</>;
+    return <><strong className="widget-number"><RollingValue text={format(value,metric,options.format)}/></strong>{(note||binding.source==='device')&&<p className="widget-note">{binding.source==='device'&&!app.device.connected?'设备未连接':note}</p>}</>;
   }
   if(!available)return <p className="widget-empty">{query?.freshness==='error' ? '数据读取失败' : '暂无记录'}{query?.freshness==='error'&&query.warnings.length>0&&<small>{query.warnings.join(' · ')}</small>}</p>;
   if(kind==='trend')return <SeriesChart points={query.series.map(point=>({label:point.at,value:numeric(point,metric)}))} style={options.style||'line'} label={metricLabels[metric]}/>;
-  if(kind==='breakdown')return <dl className="breakdown-list">{(['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'] as const).map(key=><div key={key}><dt>{metricLabels[key]}</dt><dd>{format(numeric(query.totals,key),key,'number')}</dd></div>)}</dl>;
+  if(kind==='breakdown')return <dl className="breakdown-list">{(['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'] as const).map(key=><div key={key}><dt>{metricLabels[key]}</dt><dd><RollingValue text={format(numeric(query.totals,key),key,'number')}/></dd></div>)}</dl>;
   const group = options.groupBy || 'model';
   const rows = (group === 'tool' ? query.byTool || [] : group === 'provider' ? query.byProvider : query.byModel).slice(0, options.rows || 8);
   if (!rows.length) return <p className="widget-empty">没有可显示的分组记录</p>;
   return <table className="widget-table"><thead><tr><th>{{tool:'工具',provider:'供应方',model:'模型'}[group]}</th><th>{metricLabels[metric]}</th></tr></thead>
-    <tbody>{rows.map((row,i) => <tr key={i}><td>
+    <tbody>{rows.map(row => <tr key={JSON.stringify([group,row.tool,row.provider,row.model])}><td>
       {group === 'tool' ? (row.tool ? toolLabel(row.tool) : '未记录') : group === 'provider' ? providerLabel(row.provider) || '未记录' : row.model || '未记录'}
       {group === 'model' && (row.tool || row.provider) && <small className="widget-source">{[row.tool && toolLabel(row.tool),row.provider && providerLabel(row.provider)].filter(Boolean).join(' · ')}</small>}
-    </td><td>{format(numeric(row,metric),metric,options.format)}</td></tr>)}</tbody></table>;
+    </td><td><RollingValue text={format(numeric(row,metric),metric,options.format)}/></td></tr>)}</tbody></table>;
 }

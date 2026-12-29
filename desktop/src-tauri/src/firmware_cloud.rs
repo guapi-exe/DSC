@@ -104,6 +104,7 @@ impl Access {
         let prefix = catalog
             .strip_suffix("catalog.json")
             .ok_or_else(|| err("官方目录路径无效"))?;
+        if url==catalog {req=req.header("X-DSC-Catalog", "2");}
         if url != catalog {
             let (name, part) = url
                 .strip_prefix(prefix)

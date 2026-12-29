@@ -15,7 +15,7 @@
 <main>
 <header><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.4"/><path d="M12 17v4m-4 0h8"/></svg>DSC</b><span id="state">未连接</span></header>
 <div class="body"><div class="preview" aria-hidden="true"><div class="screen"><strong id="wordmark">DSC</strong><canvas width="1280" height="960" hidden></canvas></div></div>
-<section><h1 id="title">USB 一线投屏</h1><p id="hint">用数据线连接电脑和屏幕的 DATA 口，让屏幕停在卡片主页。</p>
+<section><h1 id="title">USB 临时投屏</h1><p id="hint">用数据线连接电脑和屏幕的 DATA 口，让屏幕停在卡片主页。</p>
 <form autocomplete="off"><input id="pin" aria-label="屏上的六位投屏码" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" hidden>
 <div class="row"><button id="main" type="submit">连接屏幕</button><button type="button" id="cancel" hidden>取消</button></div></form>
 <div role="alert" id="error" hidden></div><div role="status" id="stats" hidden></div></section></div>
@@ -335,7 +335,7 @@ class Cast {
 }
 
 const views={
-  idle:['未连接','USB 一线投屏','用数据线连接电脑和屏幕的 DATA 口，让屏幕停在卡片主页。','连接屏幕'],
+  idle:['未连接','USB 临时投屏','用数据线连接电脑和屏幕的 DATA 口，让屏幕停在卡片主页。','连接屏幕'],
   code:['等待验证','输入投屏码','查看 DSC 屏幕上的六位数字。投屏码两分钟内有效，仅用于本次共享。','验证投屏码'],
   ready:['已连接','选择共享内容','请选择一个窗口、标签页或整个屏幕。确认后才开始传输。','选择画面'],
   starting:['已连接','正在准备画面','等待屏幕显示第一帧。','停止共享'],

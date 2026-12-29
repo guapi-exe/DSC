@@ -1,3 +1,4 @@
+import { RollingValue } from '../RollingValue';
 import { useEffect, useState } from 'react';
 import { Activity, Cpu, MemoryStick, Thermometer, Plug } from 'lucide-react';
 import type { SystemInfo } from '../../../protocol/types';
@@ -5,6 +6,7 @@ import { command, desktopRuntime } from '../bridge';
 import { useDesk } from '../context';
 import { useWindowVisible } from '../visibility';
 import PageActions from '../PageActions';
+import { Sparkline } from '../Sparkline';
 import { errorText } from '../ui';
 import './device-clock.css';
 import DeviceDiagnostics from './DeviceDiagnostics';
@@ -24,13 +26,20 @@ function Trend({label, reading, samples, percent, Icon}: {label:string; reading:
   const peak=points.length?Math.max(...points.map(p=>p.value)):null;
   const x = (age:number)=>300-age*5;
   const y = (n:number)=>55-Math.max(0, Math.min(1,(n-min)/(max-min)))*50;
-  return <div className="device-trend"><div><span><Icon size={16}/>{label}</span><strong>{reading}</strong></div>
-    <div className="dc-chart"><div className="dc-chart-axis" aria-hidden="true"><small>{value(max,unit)}</small><small>{value((max+min)/2,unit)}</small><small>{value(min,unit)}</small></div><svg viewBox="0 0 300 62" preserveAspectRatio="none" role="img" aria-label={label+'最近 60 秒趋势，'+points.length+' 个采样'}>
+  // Retain each continuous run independently. Do not draw a connection
+  // across a telemetry gap when the newest sample arrives.
+  const runs: {x:number; y:number}[][] = [];
+  points.forEach((p,i) => {
+    if (!i || points[i-1].ageSeconds-p.ageSeconds > 2.5) runs.push([]);
+    runs[runs.length-1].push({x:x(p.ageSeconds), y:y(p.value)});
+  });
+  return <div className="device-trend"><div><span><Icon size={16}/>{label}</span><strong><RollingValue text={reading}/></strong></div>
+    <div className="dc-chart"><div className="dc-chart-axis" aria-hidden="true"><small><RollingValue text={value(max,unit)}/></small><small><RollingValue text={value((max+min)/2,unit)}/></small><small><RollingValue text={value(min,unit)}/></small></div><svg viewBox="0 0 300 62" preserveAspectRatio="none" role="img" aria-label={label+'最近 60 秒趋势，'+points.length+' 个采样'}>
       {[5,30,55].map(h=><line key={h} x1="0" x2="300" y1={h} y2={h} className="trend-grid"/>)}
-      <path d={points.map((p,i)=>(i && points[i-1].ageSeconds-p.ageSeconds<=2.5?'L':'M')+x(p.ageSeconds)+' '+y(p.value)).join(' ')} className="trend-path"/>
-      {points.map((p,i)=><circle key={i} cx={x(p.ageSeconds)} cy={y(p.value)} r="1.5" fill="currentColor"/>)}
+      {runs.map((run,i) => <Sparkline key={label+':'+(runs.length-i)} id={'trend-'+i} points={run}
+        baseline={55} color="currentColor" opacity={1} stroke={1.8} shade={false} samples />)}
     </svg></div><small>{points.length?'60 秒前':'暂无历史采样'}<span>现在</span></small>
-    <dl className="dc-chart-stats"><div><dt>样本均值</dt><dd>{value(average,unit)}</dd></div><div><dt>样本峰值</dt><dd>{value(peak,unit)}</dd></div></dl></div>;
+    <dl className="dc-chart-stats"><div><dt>样本均值</dt><dd><RollingValue text={value(average,unit)}/></dd></div><div><dt>样本峰值</dt><dd><RollingValue text={value(peak,unit)}/></dd></div></dl></div>;
 }
 
 export default function DeviceStatusPage(){
@@ -71,8 +80,8 @@ export default function DeviceStatusPage(){
   return <div className="device-clock-page status-workspace"><PageActions><button className="button" onClick={connect}><Plug size={15}/>{online?'管理连接':'连接设备'}</button></PageActions>
     <DeviceDiagnostics key={JSON.stringify([app.device.id, app.device.address, online])} online={online}/>
     <section className="dc-panel"><header><h2><Activity size={18}/>运行趋势</h2><small>{error?(record?'采样中断 · 上次更新 '+record.at.toLocaleTimeString():'采样中断'):!online?'设备离线':record?'更新于 '+record.at.toLocaleTimeString():'正在读取设备'}</small></header>
-    {error&&<p role="alert">{error}</p>}<div className="dc-metric-layout"><div className="dc-metric-list" aria-label="趋势指标">{metrics.map(({label,reading,Icon},i)=><button key={label} aria-pressed={metric===i} onClick={()=>setMetric(i)}><Icon size={17}/><span>{label}</span><b>{reading}</b></button>)}</div>
-      {current.samples.length?<Trend {...current}/>:<div className="desk-trend-empty" role="status"><current.Icon size={20}/><strong>{current.label}　{current.reading}</strong><span>{online?'等待最近的可用采样':'连接设备后显示最近 60 秒的趋势。'}</span></div>}</div></section>
-    <section className="desk-facts" aria-label="设备详细信息">{groups.map(({name,rows})=><div key={name}><h2>{name}</h2><dl>{rows.map(([label,reading])=><div key={label}><dt>{label}</dt><dd>{reading||'—'}</dd></div>)}</dl></div>)}</section>
+    {error&&<p role="alert">{error}</p>}<div className="dc-metric-layout"><div className="dc-metric-list" aria-label="趋势指标">{metrics.map(({label,reading,Icon},i)=><button key={label} aria-pressed={metric===i} onClick={()=>setMetric(i)}><Icon size={17}/><span>{label}</span><b><RollingValue text={reading}/></b></button>)}</div>
+      {current.samples.length?<Trend key={current.label} {...current}/>:<div className="desk-trend-empty" role="status"><current.Icon size={20}/><strong>{current.label}　<RollingValue text={current.reading}/></strong><span>{online?'等待最近的可用采样':'连接设备后显示最近 60 秒的趋势。'}</span></div>}</div></section>
+    <section className="desk-facts" aria-label="设备详细信息">{groups.map(({name,rows})=><div key={name}><h2>{name}</h2><dl>{rows.map(([label,reading])=><div key={label}><dt>{label}</dt><dd>{name==='硬件与显示'||label==='无线信号'?<RollingValue text={reading||'—'}/>:reading||'—'}</dd></div>)}</dl></div>)}</section>
   </div>;
 }
