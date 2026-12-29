@@ -440,7 +440,7 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
             w is int && h is int && aw <= w && ah <= h &&
             w <= 4096 && h <= 4096 && (aw < w || ah < h))
           '有效画面': '$aw × $ah',
-        if (view != null) '画面比例': view,
+        '画面比例': ?view,
         if (system && n['miracastRepairs'] is int)
           '关键帧请求': "${n['miracastRepairs']} 次",
       },
