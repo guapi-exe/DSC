@@ -1,7 +1,7 @@
 name: dsc_mobile
 description: "DSC 桌面屏局域网控制器"
 publish_to: 'none'
-version: 0.9.2+3
+version: 0.9.3+4
 
 environment:
   sdk: ^3.12.2

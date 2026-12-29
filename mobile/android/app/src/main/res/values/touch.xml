@@ -1,0 +1,4 @@
+<resources>
+    <string name="touch_title">DSC 投屏反控</string>
+    <string name="touch_description">在你主动开启反控并分享整个屏幕期间，把已配对 DSC 的触摸转换为点击、长按、滑动和双指手势。此服务不读取窗口内容。可从通知栏结束投屏，也可在这里关闭服务。</string>
+</resources>

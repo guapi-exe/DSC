@@ -20,13 +20,27 @@ import java.net.URL
 import org.json.JSONObject
 import kotlin.math.min
 
-/** Only the temporary display grant reaches this service. No audio capture. */
+/** Video uses a temporary grant. Optional control keys stay in process memory. */
 class CastService : Service() {
-    companion object { @Volatile var streaming = false; private set }
+    companion object {
+        @Volatile var streaming = false; private set
+        @Volatile var activeHost: String? = null; private set
+        @Volatile var controlling = false; private set
+        @Volatile var touchReady = false; private set
+        @Volatile var videoFps = 0; private set
+        @Volatile var videoKbps = 0; private set
+    }
+    private val main = Handler(Looper.getMainLooper())
+    private var touch: TouchLink? = null
+    @Volatile private var captureSize: Pair<Int,Int>? = null
+    private var area: DisplayArea? = null
+    private var holdUntil = 0L
+    @Volatile private var alive = false
+    @Volatile private var jpegAck = 0L
     private val thread = HandlerThread("DSC-capture")
     private lateinit var queue: Handler
     private var projection: MediaProjection? = null
-    private var avc: AvcCast? = null
+    @Volatile private var avc: AvcCast? = null
     private var screen: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var bitmap: Bitmap? = null
@@ -38,9 +52,42 @@ class CastService : Service() {
     private var fresh: ByteArray? = null
     private var failures = 0
     private val callback = object : MediaProjection.Callback() {
-        override fun onStop() { stopSelf() }
+        override fun onStop() { finishCast() }
         override fun onCapturedContentResize(width: Int, height: Int) {
-            if (streaming && avc == null && screen != null && width > 0 && height > 0) try { resize(width, height) } catch (_: Exception) { stopSelf() }
+            if (width > 0 && height > 0) onSourceSize(width, height)
+        }
+    }
+    // Projection callbacks and all codec/display changes run on the capture queue.
+    private val applySize = Runnable {
+        val size = captureSize ?: return@Runnable
+        if (!alive || screen == null) return@Runnable
+        try {
+            val video = avc
+            if (video != null) video.resize(size.first, size.second) else resize(size.first, size.second)
+        } catch (_: Exception) { finishCast() }
+    }
+    private fun onSourceSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || captureSize == (width to height)) return
+        captureSize = width to height
+        if (alive && screen != null) {
+            queue.removeCallbacks(applySize)
+            queue.postDelayed(applySize, 100)
+        }
+    }
+    override fun onConfigurationChanged(config: android.content.res.Configuration) {
+        super.onConfigurationChanged(config)
+        // Only Android 14+ reports the actual shared app or screen bounds.
+        if (alive && Build.VERSION.SDK_INT < 34) {
+            val current = phoneArea()
+            queue.post { onSourceSize(current.width, current.height) }
+        }
+    }
+    private fun canvasChanging() {
+        touchReady = false
+        main.post {
+            if (!alive) return@post
+            holdUntil = SystemClock.elapsedRealtime() + 350
+            touch?.let { TouchService.connected?.interrupt(it) }
         }
     }
     override fun onCreate() {
@@ -59,16 +106,18 @@ class CastService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, CastService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = builder.setSmallIcon(android.R.drawable.ic_menu_share).setContentTitle("正在投屏到 DSC")
-            .setContentText("轻点返回控制，或结束投屏").setContentIntent(open).setOngoing(true)
+            .setContentText(if (controlling) "触摸反控已开启 · 点此返回 DSC" else "轻点返回控制，或结束投屏").setContentIntent(open).setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "结束投屏", stop).build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(34, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         else startForeground(34, notification)
     }
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null || intent.action == "stop") { stopSelf(); return START_NOT_STICKY }
+        if (intent == null || intent.action == "stop") { finishCast(); return START_NOT_STICKY }
         if (streaming) return START_NOT_STICKY
         try {
+            val touchKey = intent.getStringExtra("touchKey")
+            controlling = touchKey != null
             foreground()
             val consent = requireNotNull(intent.getParcelableExtra<Intent>("consent"))
             host = requireNotNull(intent.getStringExtra("host"))
@@ -80,27 +129,88 @@ class CastService : Service() {
             projection.registerCallback(callback, queue)
             val size = DisplayMetrics()
             (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(size)
-            streaming = true
+            streaming = true; alive = true; activeHost = host
+            if (touchKey != null) connectTouch(touchKey)
             val hevc = intent.getBooleanExtra("h265",false)
             val avcAllowed = intent.getBooleanExtra("h264",false)
+            val plan = CastVideoPlan(intent.getIntExtra("videoMaxLongEdge", 0), intent.getIntExtra("videoMaxPixels", 0),
+                CastMode.parse(intent.getStringExtra("videoMode")), intent.getIntExtra("videoFastPixels", 0).coerceIn(0, 2048 * 1024))
             queue.post {
-                if (streaming) try {
-                    val video = if (hevc || avcAllowed) AvcCast(queue) { stopSelf() } else null
-                    val surface = video?.prepare(hevc, avcAllowed)
+                if (alive) try {
+                    val source = captureSize ?: (size.widthPixels to size.heightPixels)
+                    val video = if (hevc || avcAllowed) AvcCast(queue, plan, ::canvasChanging, ::finishCast) { hz, kbps ->
+                        if (alive) { videoFps = hz; videoKbps = kbps }
+                    } else null
+                    // Vendor codec enumeration itself can fail before prepare tries any encoder.
+                    // A failed initial probe must still leave the consent available for JPEG.
+                    val surface = try { video?.prepare(hevc, avcAllowed, source.first, source.second) }
+                        catch (_: Exception) { null }
                     if (video != null && surface != null) {
                         avc = video
-                        screen = requireNotNull(projection.createVirtualDisplay("DSC",1280,960,resources.displayMetrics.densityDpi,
-                            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,surface,null,queue))
-                        video.start(host,session)
+                        val canvas = requireNotNull(video.generation).canvas
+                        val dpi = resources.displayMetrics.densityDpi
+                        val display = requireNotNull(projection.createVirtualDisplay("DSC", canvas.width, canvas.height, dpi,
+                            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, queue))
+                        screen = display
+                        video.start(host, session, display, dpi)
                     } else {
                         video?.close()
-                        resize(size.widthPixels,size.heightPixels)
+                        resize(source.first, source.second)
                         queue.post(keepAlive)
                     }
-                } catch (_: Exception) { stopSelf() }
+                } catch (_: Exception) { finishCast() }
             }
-        } catch (_: Exception) { stopSelf() }
+        } catch (_: Exception) { finishCast() }
         return START_NOT_STICKY
+    }
+    private fun finishCast() {
+        alive = false
+        stopSelf()
+    }
+    @Suppress("DEPRECATION")
+    private fun phoneArea(): DisplayArea {
+        val display = (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay
+        val size = android.graphics.Point()
+        display.getRealSize(size)
+        return DisplayArea(size.x, size.y, display.rotation)
+    }
+    private fun unlocked(): Boolean = alive &&
+        !(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked &&
+        (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+
+    private fun connectTouch(key: String) {
+        check(Build.VERSION.SDK_INT >= 26 && key.matches(Regex("[0-9a-f]{64}")))
+        val service = requireNotNull(TouchService.connected)
+        val link = TouchLink()
+        touch = link
+        area = phoneArea()
+        service.attach(link, { unlocked() && area == phoneArea() }, ::finishCast)
+        link.start(host, session, key, { report -> main.post {
+            if (!alive || touch !== link) return@post
+            if (!unlocked() || TouchService.connected !== service) { finishCast(); return@post }
+            val now = SystemClock.elapsedRealtime()
+            val current = phoneArea()
+            if (area != current) {
+                area = current; holdUntil = now + 350
+                service.interrupt(link)
+                if (Build.VERSION.SDK_INT < 34) queue.post { onSourceSize(current.width, current.height) }
+            }
+            val captured = captureSize
+            val full = Build.VERSION.SDK_INT < 34 || captured == (current.width to current.height)
+            val video = avc
+            val generation = video?.generation
+            val ack = if (video == null) jpegAck else generation?.acknowledged ?: 0L
+            touchReady = full && now >= holdUntil && ack > 0
+            if (!touchReady) service.interrupt(link)
+            if (report == null) return@post
+            if (report.cancel) { service.interrupt(link, boardCancelled = true); return@post }
+            if (report.fingers.isEmpty()) { service.receive(link, emptyList(), now); return@post }
+            val stale = now - report.time > 250 || if (video == null) report.frame !in (ack - 12)..(ack + 4)
+                else generation == null || video.generation !== generation || !generation.accepts(report.frame, report.w, report.h)
+            val points = report.fingers.mapNotNull { p -> current.project(p[0],p[1],p[2],report.w,report.h) }
+            val invalid = !touchReady || stale || points.size != report.fingers.size
+            service.receive(link, if (invalid) null else points, report.time)
+        } }, ::finishCast)
     }
     private fun resize(width: Int, height: Int) {
         val scale = min(1.0, min(800.0 / width, 600.0 / height))
@@ -113,7 +223,7 @@ class CastService : Service() {
         reader = next
         fresh = null
         next.setOnImageAvailableListener({ input ->
-            if (streaming && input === reader) try {
+            if (alive && input === reader) try {
                 val frame = input.acquireLatestImage()?.use { image ->
                     if (SystemClock.elapsedRealtime() - last < 80) return@use null
                     val plane = image.planes[0]
@@ -152,7 +262,7 @@ class CastService : Service() {
                     if (bytes.size() in 32..196608) bytes.toByteArray() else null
                 }
                 if (frame != null) { fresh = frame; submit(frame) }
-            } catch (_: Exception) { stopSelf() }
+            } catch (_: Exception) { finishCast() }
         }, queue)
         try {
             val current = screen
@@ -167,7 +277,7 @@ class CastService : Service() {
     }
     private val keepAlive = object : Runnable {
         override fun run() {
-            if (!streaming) return
+            if (!alive) return
             if (SystemClock.elapsedRealtime() - last > 1400) fresh?.let { submit(it) }
             queue.postDelayed(this, 1000)
         }
@@ -176,8 +286,8 @@ class CastService : Service() {
         last = SystemClock.elapsedRealtime()
         try {
             val ack = post("frame", frame)
-            if (ack?.optInt("sequence") != seq) stopSelf() else failures = 0
-        } catch (_: Exception) { if (++failures >= 3) stopSelf() }
+            if (ack?.optInt("sequence") != seq) finishCast() else { failures = 0; jpegAck = seq.toLong() }
+        } catch (_: Exception) { if (++failures >= 3) finishCast() }
     }
     private fun post(action: String, frame: ByteArray?): JSONObject? {
         val conn = URL("http://$host:17832/v1/cast/$action").openConnection(Proxy.NO_PROXY) as HttpURLConnection
@@ -196,7 +306,10 @@ class CastService : Service() {
         } finally { conn.disconnect() }
     }
     override fun onDestroy() {
-        streaming = false
+        alive = false
+        touch?.let { it.close(); TouchService.connected?.detach(it) }
+        videoFps = 0; videoKbps = 0
+        touch = null; touchReady = false; controlling = false; activeHost = null; streaming = false
         projection?.unregisterCallback(callback)
         projection?.stop()
         queue.post {

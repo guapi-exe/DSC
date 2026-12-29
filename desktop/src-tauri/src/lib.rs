@@ -6,6 +6,7 @@ mod computer;
 mod clock_commands;
 mod clock_sounds;
 mod notes_commands;
+mod phone_cast;
 mod device_sync;
 mod console;
 mod companion;
@@ -1652,6 +1653,7 @@ pub fn run() {
             clock_sounds::device_clock_sound_preview_stop,
             clock_commands::device_system_state,
             clock_commands::device_diagnostics,
+            phone_cast::phone_cast,
             set_device_display,
             render_idle_preview,
             get_app_state,

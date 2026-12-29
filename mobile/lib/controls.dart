@@ -8,8 +8,10 @@ class Controls extends StatelessWidget {
     required this.data,
     required this.change,
     this.open,
+    this.online = true,
   });
   final void Function(String)? open;
+  final bool online;
   final Screen screen;
   final Snapshot data;
   final void Function(String key, dynamic value) change;
@@ -91,37 +93,105 @@ class Controls extends StatelessWidget {
       'clock' => '时钟屏保',
       _ => mode ? data.cards[selected] ?? '卡片模式' : '副屏模式',
     };
+    final colors = Theme.of(context).colorScheme;
+    final icon = switch (idle) {
+      'off' => Icons.power_settings_new,
+      'clock' => Icons.schedule,
+      _ =>
+        mode
+            ? icons[selected] ?? Icons.dashboard_outlined
+            : Icons.cast_connected,
+    };
     final head = group(context, [
       Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+        child: Row(
           children: [
-            Row(
-              children: [
-                const Icon(Icons.circle, color: Color(0xff36a273), size: 10),
-                const SizedBox(width: 8),
-                Expanded(child: Text(screen.name, style: style.titleMedium)),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Text(
-              status,
-              style: style.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.secondaryContainer,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(13),
+                child: Icon(icon, size: 27, color: colors.onSurface),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              [
-                screen.host,
-                if (screen.version.isNotEmpty) screen.version,
-              ].join('   ·   '),
-              style: style.bodyMedium,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.circle,
+                        color: online
+                            ? const Color(0xff36a273)
+                            : colors.outline,
+                        size: 8,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          screen.name,
+                          style: style.labelLarge?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    online ? status : '暂时离线',
+                    style: style.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          children: [
+            Text(
+              screen.direct ? 'P2P 直连' : '局域网',
+              style: style.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            Text(
+              screen.host,
+              style: style.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            if (screen.version.isNotEmpty)
+              Text(
+                screen.version,
+                style: style.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+      if (open != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: FilledButton.icon(
+            icon: const Icon(Icons.cast, size: 21),
+            label: const Text('手机投屏'),
+            onPressed: online ? () => open!('cast') : null,
+          ),
+        ),
       if (mode)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
@@ -161,27 +231,29 @@ class Controls extends StatelessWidget {
       if (open != null) ...[
         const Divider(height: 1, indent: 18, endIndent: 18),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-          child: Row(
-            children: [
-              for (final a in const [
-                ('cast', '手机投屏', Icons.cast),
-                ('layout', '编排卡片', Icons.dashboard_customize_outlined),
-                ('firmware', '固件升级', Icons.system_update_alt),
-              ])
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => open!(a.$1),
-                    child: Column(
-                      children: [
-                        Icon(a.$3),
-                        const SizedBox(height: 7),
-                        Text(a.$2, textAlign: TextAlign.center),
-                      ],
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final compact =
+                  size.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(14) * 15 + 40;
+              return Wrap(
+                children: [
+                  for (final a in const [
+                    ('layout', '编排卡片', Icons.dashboard_customize_outlined),
+                    ('firmware', '固件升级', Icons.system_update_alt),
+                  ])
+                    SizedBox(
+                      width: size.maxWidth / (compact ? 1 : 2),
+                      child: TextButton.icon(
+                        onPressed: online ? () => open!(a.$1) : null,
+                        icon: Icon(a.$3, size: 19),
+                        label: Text(a.$2),
+                      ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         ),
       ],

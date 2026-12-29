@@ -38,9 +38,25 @@ private final class BroadcastFactory: NSObject, FlutterPlatformViewFactory {
         result(FlutterError(code: "group", message: "缺少应用组授权", details: nil)); return
       }
       let target = dir.appendingPathComponent("cast.json")
-      if call.method == "stop" { try? FileManager.default.removeItem(at: target); result(nil); return }
+      // The picker runs outside Flutter. A second screen must never replace
+      // a pending target, or cancel a broadcast meant for another device.
+      let pending = (try? Data(contentsOf: target)).flatMap { data in
+        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      }
+      if call.method == "stop" {
+        if let args = call.arguments as? [String: Any], let host = args["host"] as? String,
+           pending?["host"] as? String == host {
+          try? FileManager.default.removeItem(at: target)
+        }
+        result(nil); return
+      }
       guard call.method == "start", var ticket = call.arguments as? [String: Any] else { result(FlutterMethodNotImplemented); return }
-      ticket["until"] = Date().timeIntervalSince1970 + 60
+      let now = Date().timeIntervalSince1970
+      if let until = pending?["until"] as? Double, until > now,
+         let host = pending?["host"] as? String, host != (ticket["host"] as? String) {
+        result(FlutterError(code: "busy", message: "请先结束另一块屏幕上等待中的投屏", details: nil)); return
+      }
+      ticket["until"] = now + 60
       do {
         try JSONSerialization.data(withJSONObject: ticket).write(to: target, options: [.atomic, .completeFileProtection])
         result(true)

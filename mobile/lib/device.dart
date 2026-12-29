@@ -8,7 +8,9 @@ typedef Json = Map<String, dynamic>;
 class DscError implements Exception {
   final String message;
   final int status;
-  const DscError(this.message, [this.status = 0]);
+  final bool unreachable;
+  const DscError(this.message, [this.status = 0]) : unreachable = false;
+  const DscError.transport(this.message) : status = 0, unreachable = true;
   @override
   String toString() => message;
 }
@@ -39,9 +41,18 @@ bool hex(Object? value, int n) =>
     value.length == n &&
     RegExp(r'^[a-fA-F0-9]+$').hasMatch(value);
 
+const directAddress = '192.168.49.1';
+
 class Screen {
   final String id, host, name, version;
-  const Screen(this.id, this.host, this.name, this.version);
+  final bool direct;
+  const Screen(
+    this.id,
+    this.host,
+    this.name,
+    this.version, {
+    this.direct = false,
+  });
   static Screen? fromReply(
     List<int> bytes,
     InternetAddress source,
@@ -79,13 +90,27 @@ class Screen {
 class Grant {
   final Screen screen;
   final String token;
-  const Grant(this.screen, this.token);
+  final String? touchKey;
+  const Grant(this.screen, this.token, {this.touchKey});
+  Grant named(String label) => Grant(
+    Screen(
+      screen.id,
+      screen.host,
+      label,
+      screen.version,
+      direct: screen.direct,
+    ),
+    token,
+    touchKey: touchKey,
+  );
   String encode() => jsonEncode({
     'id': screen.id,
     'host': screen.host,
     'name': screen.name,
     'version': screen.version,
+    if (screen.direct) 'direct': true,
     'token': token,
+    if (touchKey != null) 'touchKey': touchKey,
   });
   static Grant decode(String s) {
     final v = jsonDecode(s);
@@ -93,9 +118,56 @@ class Grant {
       throw const DscError('请重新配对屏幕');
     }
     return Grant(
-      Screen(v['id'], lanAddress(v['host']), v['name'], v['version']),
+      Screen(
+        v['id'],
+        lanAddress(v['host']),
+        v['name'],
+        v['version'],
+        direct: v['direct'] == true && v['host'] == directAddress,
+      ),
       v['token'],
+      touchKey: hex(v['touchKey'], 64) ? v['touchKey'] : null,
     );
+  }
+}
+
+/// One encrypted vault item on both platforms. Newest successful connection
+/// first; old releases wrote a single grant at the same key.
+class SavedScreens {
+  final List<Grant> items;
+  const SavedScreens([this.items = const []]);
+  Grant? find(String id, {bool? direct}) => items
+      .where(
+        (g) =>
+            g.screen.id == id && (direct == null || g.screen.direct == direct),
+      )
+      .firstOrNull;
+  SavedScreens without(String id) => SavedScreens([
+    for (final g in items)
+      if (g.screen.id != id) g,
+  ]);
+  SavedScreens select(Grant grant) => SavedScreens([
+    grant,
+    for (final g in items)
+      if (g.screen.id != grant.screen.id ||
+          g.screen.direct != grant.screen.direct)
+        g,
+  ]);
+  String encode() => jsonEncode({
+    'version': 2,
+    'devices': [for (final g in items) jsonDecode(g.encode())],
+  });
+  factory SavedScreens.decode(String raw) {
+    final obj = jsonDecode(raw);
+    if (obj is! Json || obj['devices'] is! List) {
+      return SavedScreens([Grant.decode(raw)]);
+    }
+    final saved = <String, Grant>{};
+    for (final item in obj['devices']) {
+      final g = Grant.decode(jsonEncode(item));
+      saved.putIfAbsent('${g.screen.id}:${g.screen.direct}', () => g);
+    }
+    return SavedScreens(saved.values.toList());
   }
 }
 
@@ -200,6 +272,7 @@ class DscApi {
   Future<Json> _request(
     String path, {
     String? token,
+    String? castSession,
     Json? body,
     String? method,
   }) async {
@@ -213,6 +286,9 @@ class DscApi {
       );
       req.followRedirects = false;
       if (token != null) req.headers.set('Authorization', 'Bearer $token');
+      if (castSession != null) {
+        req.headers.set('Authorization', 'DSC-Cast $castSession');
+      }
       if (body != null) {
         final bytes = utf8.encode(jsonEncode(body));
         req.headers.contentType = ContentType.json;
@@ -224,7 +300,7 @@ class DscApi {
       if (status != 200 && !(path == 'firmware/activate' && status == 202)) {
         throw DscError(switch (status) {
           401 => '配对已失效，请重新配对',
-          403 => '配对码不正确',
+          403 => path.startsWith('cast') ? '没有本次反控权限，请检查配对设备' : '配对码不正确',
           404 => '此版本固件不支持这项操作',
           409 =>
             path.startsWith('firmware/')
@@ -256,9 +332,9 @@ class DscApi {
     try {
       return await perform().timeout(const Duration(seconds: 7));
     } on TimeoutException {
-      throw const DscError('连接超时，请确认屏幕和手机在同一网络');
+      throw const DscError.transport('连接超时，请确认屏幕和手机在同一网络');
     } on IOException {
-      throw const DscError('无法连接屏幕，请检查地址、Wi-Fi 和本地网络权限');
+      throw const DscError.transport('无法连接屏幕，请检查地址、Wi-Fi 和本地网络权限');
     } on FormatException {
       throw const DscError('该地址没有返回 DSC 数据');
     } finally {
@@ -276,11 +352,29 @@ class DscApi {
       throw const DscError('该地址的屏幕已更换，请重新选择设备');
     }
     _caps = (v['capabilities'] as List).whereType<String>().toSet();
-    return Screen(id, host, 'DSC 桌面屏', v['runtimeVersion']?.toString() ?? '');
+    return Screen(
+      id,
+      host,
+      'DSC 桌面屏',
+      v['runtimeVersion']?.toString() ?? '',
+      direct: host == directAddress && _caps.contains('network.p2p.v1'),
+    );
   }
 
-  Future<Challenge> start([String? expected]) async {
+  Future<Screen> verifyRoute(Screen saved) async {
+    if (saved.host != host) throw const DscError('需要重新选择连接地址');
+    final screen = await identify(saved.id);
+    if (screen.direct != saved.direct) {
+      throw const DscError('屏幕连接方式已改变，请重新选择网络');
+    }
+    return screen;
+  }
+
+  Future<Challenge> start([String? expected, bool? direct]) async {
     final screen = await identify(expected);
+    if (direct != null && screen.direct != direct) {
+      throw const DscError('请检查屏幕的直连网络');
+    }
     if (!_caps.contains('pairing.code6')) throw const DscError('屏幕固件不支持六位码配对');
     final data = await _request('pair/start', body: {});
     if (data['deviceId'] != screen.id ||
@@ -301,18 +395,26 @@ class DscApi {
     );
   }
 
-  Future<Grant> complete(Challenge ch, String code) async {
+  Future<Grant> complete(Challenge ch, String code, {Grant? previous}) async {
     if (ch.screen.host != host || DateTime.now().isAfter(ch.expiry)) {
       throw const DscError('配对码已过期，请重新获取', 410);
     }
     if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) throw const DscError('请输入六位数字');
-    final screen = await identify(ch.screen.id);
+    final screen = await verifyRoute(ch.screen);
     final data = await _request(
       'pair/complete',
       body: {
         'challengeId': ch.id,
         'code': code,
         'name': Platform.isIOS ? 'DSC iOS' : 'DSC Android',
+        if (Platform.isAndroid && _caps.contains('cast.touch.v1'))
+          'touch': true,
+        if (_caps.contains('cast.touch.v1') &&
+            previous != null &&
+            previous.screen.id == screen.id &&
+            previous.screen.direct == screen.direct &&
+            previous.screen.host == host)
+          'replaceToken': previous.token,
       },
     );
     if (data['deviceId'] != screen.id ||
@@ -320,12 +422,19 @@ class DscApi {
         !hex(data['token'], 64)) {
       throw const DscError('配对结果无效');
     }
-    return Grant(screen, data['token']);
+    final linked = Grant(
+      screen,
+      data['token'],
+      touchKey: hex(data['touchKey'], 64) ? data['touchKey'] : null,
+    );
+    return previous?.screen.id == screen.id
+        ? linked.named(previous!.screen.name)
+        : linked;
   }
 
   Future<Json> _sync(Grant grant) async {
     if (grant.screen.host != host) throw const DscError('需要重新选择连接地址');
-    await identify(grant.screen.id);
+    await verifyRoute(grant.screen);
     final data = await _request('sync', token: grant.token);
     if (data['deviceId'] != grant.screen.id) throw const DscError('当前设备已改变');
     return data;
@@ -340,6 +449,11 @@ class DscApi {
     return Snapshot.parse(data, display, orientation, _caps);
   }
 
+  Future<void> cancelCast(String session) async {
+    if (!hex(session, 64)) throw const DscError('投屏会话无效');
+    await _request('cast/stop', castSession: session, body: {});
+  }
+
   Future<Json> command(Grant g, String path, [Json? body]) {
     if (g.screen.host != host ||
         !{
@@ -350,6 +464,7 @@ class DscApi {
           'firmware/activate',
           'firmware/job',
           'cast',
+          'tv',
           'cast/start',
           'cast/stop',
         }.contains(path)) {
@@ -452,13 +567,13 @@ class DscApi {
       throw const DscError('不支持此操作');
     }
     if (g.screen.host != host) throw const DscError('需要重新选择连接地址');
-    await identify(g.screen.id);
+    await verifyRoute(g.screen);
     await _request('display', token: g.token, body: {'action': action});
   }
 
   Future<void> rotate(Grant g, String value) async {
     if (g.screen.host != host) throw const DscError('需要重新选择连接地址');
-    await identify(g.screen.id);
+    await verifyRoute(g.screen);
     await _request(
       'orientation',
       token: g.token,

@@ -16,6 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "top.mcschematic.dsc_mobile"
+        manifestPlaceholders["launcherLabel"] = "DSC"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -24,10 +25,21 @@ android {
         versionName = flutter.versionName
     }
 
+    val preview = providers.environmentVariable("DSC_ANDROID_TEST_BUILD").orNull == "1"
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["launcherLabel"] = "DSC Debug"
+        }
         release {
-            // Local test APK only. Distribution uses a separate signing configuration.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production is unsigned here. Only the isolated signing step receives the key.
+            if (preview) {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["launcherLabel"] = "DSC 测试版"
+                signingConfig = signingConfigs.getByName("debug")
+            } else {
+                signingConfig = null
+            }
         }
     }
 }

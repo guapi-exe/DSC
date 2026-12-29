@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'device.dart';
 import 'controls.dart';
 import 'cast.dart';
+import 'cast_panel.dart';
 import 'layout.dart';
 import 'firmware_page.dart';
 
@@ -70,7 +71,8 @@ class MobileDSC extends StatelessWidget {
 }
 
 class Remote extends StatefulWidget {
-  const Remote({super.key});
+  const Remote({super.key, this.readSnapshot});
+  final Future<Snapshot> Function(Grant grant)? readSnapshot;
   @override
   State<Remote> createState() => _RemoteState();
 }
@@ -82,11 +84,45 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
   Challenge? challenge;
   List<Screen> screens = [];
   Grant? grant;
+  SavedScreens saved = const SavedScreens();
   Snapshot? snapshot;
   String? error;
+  bool directMode = false;
   bool loading = true, writing = false, scanning = false, foreground = true;
   int seconds = 0, elapsed = 0;
   Future<void>? polling;
+  int recoveryFailures = 0, selection = 0;
+  bool get recovering => recoveryFailures > 0;
+  int get refreshInterval => switch (recoveryFailures) {
+    0 => 8,
+    1 => 3,
+    2 => 6,
+    3 => 12,
+    _ => 30,
+  };
+
+  // Re-read a paired screen only. Never replay a write, start casting, or
+  // submit a pairing challenge from a delayed callback.
+  Future<Snapshot> readScreen(Grant g) =>
+      widget.readSnapshot?.call(g) ?? DscApi(g.screen.host).read(g);
+
+  void cancelRecovery() {
+    selection++;
+    recoveryFailures = elapsed = 0;
+  }
+
+  void readFailed(Object e) {
+    elapsed = 0;
+    if (e is DscError && (e.unreachable || e.status == 503)) {
+      recoveryFailures++;
+      error = null;
+    } else {
+      cancelRecovery();
+      snapshot = null;
+      error = describe(e);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -102,9 +138,11 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
         );
       } else if (!loading &&
           grant != null &&
-          snapshot != null &&
+          (snapshot != null || recovering) &&
           !writing &&
-          ++elapsed >= 8) {
+          polling == null &&
+          !inTool &&
+          ++elapsed >= refreshInterval) {
         unawaited(refresh());
       }
     });
@@ -114,7 +152,7 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && snapshot != null) unawaited(refresh());
+    if (foreground && (snapshot != null || recovering)) unawaited(refresh());
   }
 
   @override
@@ -135,11 +173,18 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     try {
       final raw = await vault.invokeMethod<String>('read');
       if (raw == null || !mounted) return;
-      grant = Grant.decode(raw);
-      address.text = grant!.screen.host;
-      snapshot = await DscApi(address.text).read(grant!);
+      saved = SavedScreens.decode(raw);
+      grant = saved.items.firstOrNull;
+      if (grant == null) return;
+      directMode = grant!.screen.direct;
+      if (!directMode) address.text = grant!.screen.host;
+      snapshot = await readScreen(grant!);
     } catch (e) {
-      error = describe(e);
+      if (grant == null) {
+        error = describe(e);
+      } else {
+        readFailed(e);
+      }
     } finally {
       if (mounted) {
         setState(() => loading = false);
@@ -148,16 +193,62 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> remember(Grant linked) async {
+    saved = saved.select(linked);
+    grant = linked;
+    try {
+      await vault.invokeMethod<void>('save', saved.encode());
+    } on PlatformException {
+      error = '连接成功，但未能保存设备';
+    }
+  }
+
+  Future<void> rename() async {
+    final current = grant;
+    if (current == null) return;
+    var text = current.screen.name;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('屏幕备注'),
+        content: TextFormField(
+          initialValue: text,
+          autofocus: true,
+          maxLength: 24,
+          onChanged: (v) => text = v,
+          onFieldSubmitted: (v) => Navigator.pop(c, v.trim()),
+          decoration: InputDecoration(helperText: current.screen.host),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null || result.isEmpty || grant != current) {
+      return;
+    }
+    await remember(current.named(result));
+    if (mounted) setState(() {});
+  }
+
   Future<void> scan() async {
-    if (scanning || loading) return;
+    if (directMode || scanning || loading) return;
     setState(() {
+      cancelRecovery();
       scanning = true;
       error = null;
     });
     try {
       screens = await discover();
     } catch (_) {
-      if (challenge == null && !loading && snapshot == null) {
+      if (!directMode && challenge == null && !loading && snapshot == null) {
         error = '无法扫描，请输入屏幕 IP 地址';
       }
     } finally {
@@ -165,38 +256,52 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> connect({Screen? screen, bool fresh = false}) async {
+  Future<void> connect({
+    Screen? screen,
+    bool fresh = false,
+    bool direct = false,
+  }) async {
     if (loading) return;
     FocusScope.of(context).unfocus();
-    if (screen != null) address.text = screen.host;
+    cancelRecovery();
+    final viaDirect = direct || screen?.direct == true;
+    if (screen != null && !viaDirect) address.text = screen.host;
+    directMode = viaDirect;
     setState(() {
       loading = true;
       error = null;
     });
     try {
-      final api = DscApi(address.text);
-      if (!fresh &&
-          grant?.screen.host == api.host &&
-          (screen == null || grant!.screen.id == screen.id)) {
+      final api = DscApi(viaDirect ? directAddress : address.text);
+      final target = await api.identify(screen?.id);
+      if (viaDirect && !target.direct) {
+        throw const DscError('请先加入屏幕显示的 DIRECT 网络，再连接');
+      }
+      directMode = target.direct;
+      final known = saved.find(target.id, direct: target.direct);
+      if (!fresh && known != null && known.screen.host == api.host) {
         try {
-          snapshot = await api.read(grant!);
+          snapshot = await api.read(known);
+          await remember(known);
           return;
         } on DscError catch (e) {
           if (e.status != 401) rethrow;
         }
       }
-      challenge = await api.start(screen?.id);
+      challenge = await api.start(target.id, target.direct);
       seconds = challenge!.expiry.difference(DateTime.now()).inSeconds;
       if (mounted) pin.clear();
     } catch (e) {
-      error = describe(e);
+      error = viaDirect && e is DscError && e.unreachable
+          ? '未找到直连屏幕。请在 Wi-Fi 中加入屏幕显示的 DIRECT 网络，选择保持连接。'
+          : describe(e);
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> pair() async {
-    if (loading || seconds <= 0) return;
+    if (loading || seconds <= 0 || pin.text.length != 6) return;
     FocusScope.of(context).unfocus();
     setState(() {
       loading = true;
@@ -204,15 +309,17 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     });
     try {
       final api = DscApi(challenge!.screen.host);
-      final linked = await api.complete(challenge!, pin.text);
-      grant = linked;
+      final linked = await api.complete(
+        challenge!,
+        pin.text,
+        previous: saved.find(
+          challenge!.screen.id,
+          direct: challenge!.screen.direct,
+        ),
+      );
       challenge = null;
       if (mounted) pin.clear();
-      try {
-        await vault.invokeMethod<void>('save', linked.encode());
-      } on PlatformException {
-        error = '已配对，但无法保存，下次需重新连接';
-      }
+      await remember(linked);
       snapshot = await api.read(linked);
     } catch (e) {
       error = describe(e);
@@ -227,7 +334,8 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
   bool inTool = false;
   Future<void> openTool(String key) async {
     final g = grant, data = snapshot;
-    if (inTool || g == null || data == null) return;
+    if (inTool || recovering || g == null || data == null) return;
+    selection++;
     final blocked = key == 'layout' && (!data.grid || data.cards.isEmpty)
         ? '需要支持多卡布局的固件和已启用的卡片'
         : key != 'cast' && data.settings['mode'] != 'cards'
@@ -251,7 +359,12 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
           },
         ),
       );
-      if (mounted && changed == true) {
+      if (mounted && changed == true && key == 'cast') {
+        setState(() {
+          snapshot = null;
+        });
+        await connect(screen: g.screen, fresh: true);
+      } else if (mounted && changed == true) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('屏幕布局已更新')));
@@ -264,11 +377,13 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
 
   Future<void> refresh() async {
     if (inTool ||
+        !foreground ||
+        challenge != null ||
         loading ||
         writing ||
         polling != null ||
         grant == null ||
-        snapshot == null) {
+        (snapshot == null && !recovering)) {
       return;
     }
     elapsed = 0;
@@ -281,26 +396,31 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
   }
 
   Future<void> fetch(Grant linked) async {
+    final ticket = selection;
+    bool current() =>
+        mounted &&
+        foreground &&
+        ticket == selection &&
+        linked == grant &&
+        !loading &&
+        !writing &&
+        !inTool &&
+        challenge == null;
     try {
-      final data = await DscApi(linked.screen.host).read(linked);
-      if (mounted && linked == grant && snapshot != null && !writing) {
-        setState(() {
-          snapshot = data;
-          error = null;
-        });
-      }
+      final data = await readScreen(linked);
+      if (!current()) return;
+      setState(() {
+        snapshot = data;
+        recoveryFailures = elapsed = 0;
+        error = null;
+      });
     } catch (e) {
-      if (mounted && linked == grant && snapshot != null && !writing) {
-        setState(() {
-          error = describe(e);
-          if (e is DscError && e.status == 401) snapshot = null;
-        });
-      }
+      if (current()) setState(() => readFailed(e));
     }
   }
 
   Future<void> change(String key, dynamic value) async {
-    if (writing || snapshot == null) return;
+    if (writing || recovering || snapshot == null) return;
     final linked = grant!, before = snapshot!;
     setState(() {
       writing = true;
@@ -331,7 +451,10 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     } catch (e) {
       snapshot = before;
       error = describe(e);
-      if (e is DscError && e.status == 401) snapshot = null;
+      if (e is DscError &&
+          (e.unreachable || e.status == 401 || e.status == 503)) {
+        readFailed(e);
+      }
       if (e is DscError && e.status == 409) {
         try {
           snapshot = await api.read(linked);
@@ -365,11 +488,19 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     );
     if (ok != true || !mounted) return;
     try {
-      await vault.invokeMethod<void>('clear');
+      cancelRecovery();
+      final remaining = saved.without(grant!.screen.id);
+      if (remaining.items.isEmpty) {
+        await vault.invokeMethod<void>('clear');
+      } else {
+        await vault.invokeMethod<void>('save', remaining.encode());
+      }
       if (mounted) {
         setState(() {
           snapshot = null;
-          grant = null;
+          saved = remaining;
+          grant = saved.items.firstOrNull;
+          directMode = grant?.screen.direct ?? false;
           error = null;
           address.clear();
         });
@@ -381,6 +512,7 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
 
   void leave() {
     setState(() {
+      cancelRecovery();
       pin.clear();
       error = null;
       challenge = null;
@@ -419,10 +551,15 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
             if (grant != null && challenge == null)
               PopupMenuButton<String>(
                 enabled: !writing && !loading,
-                onSelected: (value) => value == 'forget' ? forget() : leave(),
+                onSelected: (value) => value == 'forget'
+                    ? forget()
+                    : value == 'rename'
+                    ? rename()
+                    : leave(),
                 itemBuilder: (_) => [
                   if (linked)
                     const PopupMenuItem(value: 'switch', child: Text('切换屏幕')),
+                  const PopupMenuItem(value: 'rename', child: Text('屏幕备注')),
                   const PopupMenuItem(value: 'forget', child: Text('忘记设备')),
                 ],
               ),
@@ -437,7 +574,24 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
                     ? const LinearProgressIndicator()
                     : null,
               ),
-              if (error != null)
+              if (recovering)
+                Material(
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  child: ListTile(
+                    leading: const Icon(Icons.wifi_off_rounded),
+                    title: Text(
+                      '${grant!.screen.name} 暂时离线',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(linked ? '正在重连，显示上次数据' : '正在尝试恢复连接'),
+                    trailing: TextButton(
+                      onPressed: refresh,
+                      child: const Text('重试'),
+                    ),
+                  ),
+                )
+              else if (error != null)
                 Material(
                   color: Theme.of(context).colorScheme.errorContainer,
                   child: ListTile(
@@ -463,11 +617,15 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
                             maxWidth: linked ? 940 : 480,
                           ),
                           child: linked
-                              ? Controls(
-                                  screen: grant!.screen,
-                                  data: snapshot!,
-                                  change: change,
-                                  open: openTool,
+                              ? AbsorbPointer(
+                                  absorbing: recovering,
+                                  child: Controls(
+                                    screen: grant!.screen,
+                                    online: !recovering,
+                                    data: snapshot!,
+                                    change: change,
+                                    open: openTool,
+                                  ),
                                 )
                               : pairing(context),
                         ),
@@ -483,8 +641,94 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> openWifi() async {
+    try {
+      await const MethodChannel('dsc/cast').invokeMethod<void>('wifiSettings');
+    } on PlatformException {
+      if (mounted) setState(() => error = '请从系统设置打开 Wi-Fi');
+    } on MissingPluginException {
+      if (mounted) setState(() => error = '请从系统设置打开 Wi-Fi');
+    }
+  }
+
+  Widget directGuide(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget step(IconData icon, String title, String hint, {Widget? action}) =>
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 23),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    hint,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
+                  ),
+                  ?action,
+                ],
+              ),
+            ),
+          ],
+        );
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            step(
+              Icons.desktop_windows_outlined,
+              '在桌面屏开启直连',
+              '打开「无线网络 → P2P 直连」。',
+            ),
+            const Divider(height: 32),
+            step(
+              Icons.wifi_rounded,
+              '手机加入 DIRECT 网络',
+              '用系统相机扫码或在 Wi-Fi 中选择屏幕上的网络。提示无法上网时，选择保持连接。',
+              action: Platform.isAndroid
+                  ? TextButton.icon(
+                      onPressed: openWifi,
+                      icon: const Icon(Icons.open_in_new, size: 16),
+                      label: const Text('打开 Wi-Fi 设置'),
+                    )
+                  : null,
+            ),
+            const Divider(height: 32),
+            step(
+              Icons.pin_outlined,
+              '回到这里连接',
+              '首次连接需要屏幕上的六位配对码。投屏前，请在桌面屏点「手机投屏」。',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget pairing(BuildContext context) {
     final ch = challenge;
+    final nearby = screens
+        .where(
+          (s) => !saved.items.any(
+            (g) => g.screen.id == s.id && g.screen.host == s.host,
+          ),
+        )
+        .toList();
     final style = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -494,13 +738,15 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
           ch == null ? '连接桌面屏' : '输入配对码',
           style: style.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 8),
-        Text(
-          ch == null ? '手机和屏幕需连接同一局域网。' : '请查看屏幕上显示的 6 位数字。',
-          style: style.bodyLarge,
-        ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 16),
         if (ch != null) ...[
+          Text(
+            '${ch.screen.direct ? 'P2P 直连' : '局域网'} · ${ch.screen.host}',
+            style: style.labelLarge,
+          ),
+          const SizedBox(height: 8),
+          Text('输入桌面屏上显示的 6 位数字。', style: style.bodyLarge),
+          const SizedBox(height: 24),
           TextField(
             controller: pin,
             autofocus: true,
@@ -510,10 +756,8 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
             textAlign: TextAlign.center,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: ch.screen.host,
-              counterText: '',
-            ),
+            decoration: InputDecoration(labelText: '配对码', counterText: ''),
+            onChanged: (_) => setState(() {}),
             onSubmitted: (_) => pair(),
           ),
           const SizedBox(height: 12),
@@ -524,58 +768,105 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
           const SizedBox(height: 20),
           FilledButton(
             onPressed: seconds > 0
-                ? pair
+                ? (pin.text.length == 6 ? pair : null)
                 : () => connect(screen: ch.screen, fresh: true),
             child: Text(seconds > 0 ? '配对并连接' : '重新获取配对码'),
           ),
         ] else ...[
-          if (grant != null) ...[
-            deviceRow(grant!.screen, '上次连接'),
-            const SizedBox(height: 16),
-          ],
-          if (!Platform.isIOS ||
-              const bool.fromEnvironment('DSC_IOS_MULTICAST')) ...[
-            Row(
-              children: [
-                Expanded(child: Text('附近的屏幕', style: style.titleMedium)),
-                TextButton.icon(
-                  onPressed: scanning ? null : scan,
-                  icon: const Icon(Icons.refresh, size: 19),
-                  label: Text(scanning ? '扫描中' : '重新扫描'),
-                ),
-              ],
-            ),
-            if (scanning)
-              const LinearProgressIndicator(minHeight: 2)
-            else if (screens.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('暂未发现设备，可通过 IP 地址连接。'),
-              )
-            else
-              for (final item in screens) deviceRow(item, item.name),
-            const SizedBox(height: 28),
-          ],
-          TextField(
-            controller: address,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.go,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: '屏幕 IP 地址',
-              hintText: '192.168.1.100',
-              helperText: '在屏幕的「无线网络」中查看',
-              helperMaxLines: 2,
-            ),
-            onSubmitted: (_) => connect(),
+          CastChoices<bool>(
+            items: const {false: '局域网', true: 'P2P 直连'},
+            value: directMode,
+            select: loading
+                ? null
+                : (selection) {
+                    if (directMode == selection) return;
+                    FocusScope.of(context).unfocus();
+                    setState(() {
+                      cancelRecovery();
+                      directMode = selection;
+                      error = null;
+                    });
+                    if (!directMode && Platform.isAndroid) unawaited(scan());
+                  },
           ),
           const SizedBox(height: 20),
-          FilledButton(onPressed: () => connect(), child: const Text('连接屏幕')),
-          if (grant != null)
-            TextButton(
-              onPressed: () => connect(fresh: true),
-              child: const Text('使用新的配对码'),
+          if (directMode) ...[
+            directGuide(context),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              icon: Icon(loading ? Icons.sync : Icons.cast, size: 20),
+              label: Text(loading ? '正在检测…' : '检测并连接'),
+              onPressed: loading ? null : () => connect(direct: true),
             ),
+            if (saved.items.any((g) => g.screen.direct)) ...[
+              const SizedBox(height: 24),
+              Text('已配对', style: style.titleMedium),
+              const SizedBox(height: 8),
+              for (final g in saved.items.where((g) => g.screen.direct))
+                deviceRow(g.screen, g.screen.name),
+            ],
+          ] else ...[
+            if (saved.items.any((g) => !g.screen.direct)) ...[
+              Text('已配对', style: style.titleMedium),
+              const SizedBox(height: 8),
+              for (final g in saved.items.where((g) => !g.screen.direct))
+                deviceRow(g.screen, g.screen.name),
+              const SizedBox(height: 16),
+            ],
+            if (!Platform.isIOS ||
+                const bool.fromEnvironment('DSC_IOS_MULTICAST')) ...[
+              Row(
+                children: [
+                  Expanded(child: Text('附近的屏幕', style: style.titleMedium)),
+                  TextButton.icon(
+                    onPressed: scanning ? null : scan,
+                    icon: const Icon(Icons.refresh, size: 19),
+                    label: Text(scanning ? '扫描中' : '重新扫描'),
+                  ),
+                ],
+              ),
+              if (scanning)
+                const LinearProgressIndicator(minHeight: 2)
+              else if (nearby.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('没有发现其他屏幕，可通过 IP 地址连接。'),
+                )
+              else
+                for (final item in nearby)
+                  deviceRow(
+                    item,
+                    saved.find(item.id)?.screen.name ?? item.name,
+                  ),
+              const SizedBox(height: 28),
+            ],
+            TextField(
+              controller: address,
+              onTap: () {
+                if (recovering) setState(cancelRecovery);
+              },
+              onChanged: (_) {
+                if (recovering) setState(cancelRecovery);
+              },
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: '屏幕 IP 地址',
+                hintText: '192.168.1.100',
+                helperText: '在屏幕的「无线网络」中查看',
+                helperMaxLines: 2,
+              ),
+              onSubmitted: (_) => connect(),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(onPressed: () => connect(), child: const Text('连接屏幕')),
+            if (grant != null && !grant!.screen.direct)
+              TextButton(
+                onPressed: () => connect(fresh: true),
+                child: const Text('使用新的配对码'),
+              ),
+          ],
         ],
       ],
     );
@@ -586,9 +877,24 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver {
     color: Theme.of(context).colorScheme.surface,
     margin: const EdgeInsets.symmetric(vertical: 4),
     child: ListTile(
-      leading: const Icon(Icons.desktop_windows_outlined),
-      title: Text(title),
-      subtitle: Text(item.host),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      leading: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Icon(
+            item.direct ? Icons.wifi_tethering : Icons.desktop_windows_outlined,
+            color: Theme.of(context).colorScheme.onSurface,
+            size: 22,
+          ),
+        ),
+      ),
+      title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(item.direct ? 'P2P 直连 · ${item.host}' : item.host),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => connect(screen: item),
     ),

@@ -1,10 +1,12 @@
+import { createPortal } from 'react-dom';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Cable,ChevronDown,Monitor,Play,Plug,RefreshCw,SlidersHorizontal,Square,Waypoints,Wifi} from 'lucide-react';
+import {Cable,Cast,ChevronDown,Monitor,Play,Plug,RefreshCw,SlidersHorizontal,Square,Waypoints,Wifi} from 'lucide-react';
 import type {StreamingConfig,StreamingWorkspace} from '../../../protocol/streaming';
 import {canSendDesktop,command,desktopRuntime} from '../bridge';
 import {useDesk,useDirtyGuard} from '../context';
 import {errorText,Toggle} from '../ui';
 import PageActions from '../PageActions';
+import PhoneCast from './PhoneCast';
 import '../stream-control.css';
 const lanes=[{id:'auto',label:'自动',Icon:Waypoints},{id:'usb',label:'有线',Icon:Cable},{id:'wifi',label:'无线',Icon:Wifi}] as const;
 const modes=[{id:'auto',label:'自动'},{id:'ultra',label:'极致画质'}] as const;
@@ -17,6 +19,7 @@ export default function StreamingPage(){
 function SenderSettings(){
  const {app,connect,holdNavigation}=useDesk();const native=desktopRuntime&&!app.demoMode;
  const [ws,setWs]=useState<StreamingWorkspace|null>(null),[draft,setDraft]=useState<StreamingConfig|null>(null);
+ const [phoneDevice,setPhoneDevice]=useState('');
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const lock=useRef(false),reading=useRef(false),version=useRef(0),changed=useRef(false);
  const dirty=!!ws&&!!draft&&JSON.stringify(ws.config)!==JSON.stringify(draft);changed.current=dirty;useDirtyGuard(dirty,app.device.id);
@@ -28,6 +31,7 @@ function SenderSettings(){
  },[native,app.device.id,app.device.connected]);
  useEffect(()=>{void read();const t=window.setInterval(()=>{if(!document.hidden)void read();},2000);return()=>{version.current++;reading.current=false;window.clearInterval(t);};},[read]);
  const active=ws?.senderProcess.state==='running'||!!ws?.senderProcess.cleanupPending;
+ useEffect(()=>{if(phoneDevice&&(!native||active||!app.device.connected||phoneDevice!==app.device.id))setPhoneDevice('');},[phoneDevice,native,active,app.device.connected,app.device.id]);
  const choose=(patch:Partial<StreamingConfig>)=>{
   if(!draft||busy)return;
   setDraft({...draft,...patch});
@@ -64,8 +68,10 @@ function SenderSettings(){
   <section className="stream-session" aria-label="副屏连接状态">
    <header className="stream-session-header">
     <div className="stream-target"><Monitor size={20} strokeWidth={1.65}/><span>扩展显示器</span></div>
+    {native&&app.device.connected&&!active&&<button type="button" className="text-button stream-route" disabled={busy||waiting} onClick={()=>setPhoneDevice(app.device.id)}><Cast size={15}/>手机投屏</button>}
     <span className="stream-native-size">{app.device.width && app.device.height ? app.device.width+' × '+app.device.height : '—'}</span>
    </header>
+    {phoneDevice && native && app.device.connected && app.device.id===phoneDevice && !active && createPortal(<PhoneCast key={phoneDevice} deviceId={phoneDevice} onClose={()=>setPhoneDevice('')}/>,document.body)}
    <div className="stream-connection">
     <div><h2><i aria-hidden="true" data-state={status}/>{title}</h2><p role={error?'alert':'status'}>{message}</p></div>
     <div className="stream-actions">{active?
