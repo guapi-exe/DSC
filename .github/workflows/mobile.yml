@@ -19,7 +19,9 @@ jobs:
       matrix:
         include:
           - { runner: ubuntu-24.04, os: android }
-          - { runner: macos-15, os: ios }
+          # Generic iOS device builds target ARM64 with Xcode on either host.
+          # Keep the Apple Silicon runner available for the native Mac sender.
+          - { runner: macos-15-intel, os: ios }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     defaults:

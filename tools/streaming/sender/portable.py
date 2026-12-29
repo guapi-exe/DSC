@@ -556,15 +556,19 @@ def _stream(channel, lane, cfg, capture, sound, ack, controls=None):
                 last_sent, seq = time.monotonic(), seq+1
                 continue
             # Use a fresh access unit at idle, never replay a compressed delta.
-            if same and not key and now-last_sent < (.7 if seq > 5 else .05):
+            # A duplicate keepalive must not occupy the second in-flight slot.
+            # Let the pending ACK drain so static RGB refinement can start.
+            if same and not key and (pending or now-last_sent < (.7 if seq > 5 else .05)):
                 continue
             due = max(due + 1/fps, now)
             flip = degrees == 180
             payload = encoder.encode(sample, flip, key, keyboard)
-            last_sent, last_sample, key = now, sample, False
+            last_sample, key = sample, False
             stamp = time.perf_counter()
             future = tx.submit(True, seq, payload, preflipped=flip,
                                interval_us=round(1e6/fps) if fps >= 30 else 0)
+            # A software encode can last longer than the idle heartbeat.
+            last_sent = time.monotonic()
             pending.append((seq, future, stamp))
             seq += 1
 

@@ -81,6 +81,53 @@ class TextTests(unittest.TestCase):
                 with patch.dict(vars(channel), change):
                     self.assertFalse(p.can_refine(channel, {'profile': 'original', 'codec': 'auto'}))
 
+    def test_slow_encoder_cannot_starve_full_colour_on_an_unchanged_desktop(self):
+        # Model a CPU slower than the idle refresh period. An ACK arrives on
+        # the next capture, as it would on a real asynchronous connection.
+        from concurrent.futures import Future
+        clock = SimpleNamespace(now=11.)
+        clock.monotonic = clock.perf_counter = lambda: clock.now
+        clock.sleep = lambda delay: setattr(clock, 'now', clock.now + delay)
+        channel = SimpleNamespace(panel_degrees=0, frame_cap=30, panel_profile=3, full_colour=True)
+        sound = SimpleNamespace(start=lambda: None)
+        encoder = Mock(hevc=False, size=(W, H), bitrate=20_000_000)
+        sent, outstanding = [], []
+
+        def encode(*args):
+            clock.sleep(.82)
+            return b'frame'
+
+        def get(*args):
+            clock.sleep(.035)
+            if outstanding:
+                seq, task = outstanding.pop(0)
+                task.set_result((5, b'VH01', seq, clock.now, 0))
+            if clock.now > 30 or (sent and sent[-1] == 33):
+                raise p.CaptureClosed('end of sample')
+            return frame
+
+        def submit(video, seq, *args, **kwargs):
+            task = Future()
+            task.timings = {}
+            if video:
+                sent.append(18)
+                outstanding.append((seq, task))
+            else:
+                sent.append(kwargs['rgb_packet'][15])
+                task.set_result((8, b'RGB1', seq, clock.now, 0))
+            return task
+
+        frame = (b'unchanged', W, H)
+        encoder.encode.side_effect = encode
+        with patch.object(p, 'Encoder', return_value=encoder), patch.object(p, 'time', clock), \
+                patch.object(p, 'protocol_version', return_value=11), patch.object(p, 'FrameTransfer') as tx, \
+                patch.object(text, 'bands', return_value=[b'row']), self.assertRaises(p.CaptureClosed):
+            tx.return_value.__enter__.return_value.submit.side_effect = submit
+            p._stream(channel, 'usb', {'fps': 30, 'profile': 'original', 'codec': 'auto'},
+                      SimpleNamespace(get=get), sound, Mock())
+        self.assertEqual(sent[-2:], [160, 33])
+        self.assertLessEqual(sent.count(18), 6)
+
     def test_commit_then_idle_ping_and_motion_or_cancel_before_commit(self):
         # A real TLS sender with H.264 first, then an exact hidden surface. The
         # receiver changes source pixels either just before commit or after PING.
