@@ -1,18 +1,19 @@
 """Native packaging regression checks (including hosts without symlink privileges)."""
+import os
 from pathlib import Path
 import stat
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
-from component_archive import bundle_archive, normalize
+from component_archive import bundle_archive, normalize, seal_permissions
 
 
 class RuntimeExport(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.out = Path(temporary.name)
+        self.out = Path(temporary.name).resolve()
         self.src = self.out/'sender'
         self.lib = self.src/'lib'
         self.lib.mkdir(parents=True)
@@ -45,6 +46,17 @@ class RuntimeExport(unittest.TestCase):
             with self.subTest(target=target), self.resolve_link(target), self.assertRaises(ValueError):
                 normalize(self.src, self.out/'destination')
             self.assertFalse((self.out/'destination').exists())
+
+    @unittest.skipIf(os.name != 'posix', 'POSIX permission bits')
+    def test_release_permissions_do_not_keep_writable_or_privileged_modes(self):
+        # Group-owned runner temp directories can propagate SGID to child directories.
+        self.lib.chmod(0o2775)
+        (self.lib/'actual').chmod(0o666)
+        (self.src/'DSC-streaming').chmod(0o777)
+        seal_permissions(self.src)
+        for path, mode in [(self.lib, 0o755), (self.lib/'actual', 0o644),
+                           (self.src/'DSC-streaming', 0o755)]:
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
 
     def test_reject_key_material_even_with_safe_alias(self):
         (self.lib/'host.key').write_bytes(b'synthetic')

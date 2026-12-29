@@ -12,7 +12,7 @@ import sys
 import sysconfig
 import tempfile
 
-from component_archive import normalize
+from component_archive import normalize, seal_permissions
 
 HERE = Path(__file__).resolve().parent
 
@@ -100,6 +100,11 @@ def build(destination):
                   'python': platform.python_version(), 'packages': packages, 'driverIncluded': False}
         (built/'component-manifest.json').write_text(json.dumps(result, indent=2)+'\n', encoding='utf-8')
         subprocess.run([executable, '--self-test'], check=True, timeout=45, cwd=work)
+        # Wheels may preserve permissive modes, and runner directories may inherit
+        # setgid. Only normalize our own copies; the independent stager still rejects
+        # unsafe external archives and checks every generated path.
+        if os.name == 'posix':
+            seal_permissions(built)
         built.rename(destination)
 
 

@@ -65,7 +65,8 @@ def verify(directory):
                 path.suffix.lower() in ('.key', '.pfx', '.p12', '.p8', '.jks', '.keystore', '.keychain-db', '.log') or
                 path.name.lower() in ('host.crt', 'board.crt', 'ca.pem', 'host.pem', 'peer.sha256',
                                        'server.sha256', 'streaming-devices.json')):
-            raise ValueError('Unexpected private file, permission or symbolic link')
+            raise ValueError('Unexpected private file, permission or symbolic link: '
+                             f'{path.relative_to(directory)} ({stat.filemode(mode)})')
     data = json.loads((directory/'component-manifest.json').read_bytes())
     arch = data['architecture'].lower()
     arch = {'amd64':'x86_64', 'aarch64':'arm64'}.get(arch, arch)

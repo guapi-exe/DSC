@@ -53,6 +53,18 @@ def normalize(bundle, target):
         shutil.copy2(source, out)
 
 
+def seal_permissions(folder):
+    """Set release modes only on the newly assembled, link-free staging tree."""
+    for path in (folder, *folder.rglob('*')):
+        info = path.lstat()
+        if stat.S_ISDIR(info.st_mode):
+            path.chmod(0o755)
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+            path.chmod(0o755 if info.st_mode & 0o111 else 0o644)
+        else:
+            raise ValueError('Unexpected link or special file in native sender')
+
+
 def bundle_archive(folder, target):
     files = list(payload(folder))
     if target.exists() or target.resolve().is_relative_to(folder.resolve()):

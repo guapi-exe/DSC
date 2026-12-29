@@ -80,7 +80,7 @@ class PortableSetup(unittest.TestCase):
                            transport='usb', codec='auto', fps=30)
         self.target = dict(deviceId='desk', token='private-token', address='192.168.1.2',
                            capabilities=['mode.wired', 'mode.wireless'])
-        self.request = dict(config=self.config, device=self.target, stateRoot=scratch.name)
+        self.request = dict(config=self.config, device=self.target, stateRoot=str(self.root))
         self.display = dict(state='ready', setupAvailable=False, message='ok',
                             sources=[dict(id='primary', extended=False, autoStart=False)])
         self.mock(sys, 'platform', 'linux')
