@@ -18,7 +18,19 @@ pub fn render(
     context: serde_json::Value,
     event: Option<&CardEvent>,
 ) -> Result<(CardScene, Option<Object>)> {
-    render_chunk(source, context, event).map_err(|e| crate::card_modules::locate_error(source, e))
+    render_chunk(source, context, event, Duration::from_millis(100))
+        .map_err(|e| crate::card_modules::locate_error(source, e))
+}
+
+// Layout matrices run many independent snapshots concurrently on shared CI hosts.
+// Give these fixtures scheduling headroom; keep the VM instruction and memory caps.
+#[cfg(test)]
+pub(crate) fn render_fixture(
+    source: &str,
+    context: serde_json::Value,
+) -> Result<(CardScene, Option<Object>)> {
+    render_chunk(source, context, None, Duration::from_secs(2))
+        .map_err(|e| crate::card_modules::locate_error(source, e))
 }
 
 // A card must opt in; older scripts may compare the independent per-period histories.
@@ -38,6 +50,7 @@ fn render_chunk(
     source: &str,
     mut context: serde_json::Value,
     event: Option<&CardEvent>,
+    time_limit: Duration,
 ) -> Result<(CardScene, Option<Object>)> {
     validate_source(source)?;
     project_usage_history(source,&mut context);
@@ -79,8 +92,11 @@ fn render_chunk(
         move |_, _| {
             let count = counter.get() + 1000;
             counter.set(count);
-            if count >= 200_000 || started.elapsed() > Duration::from_millis(100) {
-                return Err(mlua::Error::RuntimeError("Lua 超过指令/时间预算".into()));
+            if count >= 200_000 {
+                return Err(mlua::Error::RuntimeError("Lua 超过指令预算".into()));
+            }
+            if started.elapsed() > time_limit {
+                return Err(mlua::Error::RuntimeError("Lua 超过时间预算".into()));
             }
             Ok(VmState::Continue)
         },
@@ -472,7 +488,7 @@ mod tests {
             app.demo_mode = fixture.starts_with("demo");
             for card in &app.cards {
                 let context = crate::model::card_context(&app, card, Object::new(), 2048, 1536);
-                let scene = render(card.source.as_ref().unwrap(), context, None)
+                let scene = render_fixture(card.source.as_ref().unwrap(), context)
                     .unwrap_or_else(|e| panic!("{} {}: {e}", fixture, card.manifest.id));
                 assert!(scene.0.nodes.len() <= 256);
             }
@@ -549,7 +565,7 @@ mod tests {
                     context["surface"] = serde_json::json!(if detail { "detail" } else { "preview" });
                     context["focused"] = serde_json::json!(detail);
                     assert_eq!(context["data"]["cardStatus"], serde_json::json!({(id): state}));
-                    let scene = render(card.source.as_ref().unwrap(), context, None)
+                    let scene = render_fixture(card.source.as_ref().unwrap(), context)
                         .unwrap_or_else(|e| panic!("{id} {w}x{h} {density}: {e}" )).0;
                     assert_eq!(scene.data_status.as_deref(), Some(state), "{id} {density}");
                     assert!(!scene.nodes.is_empty() && scene.nodes.len() <= (if detail { 256 } else { 48 }), "{id} {w}x{h} {density}: {} nodes", scene.nodes.len());
@@ -704,6 +720,15 @@ mod tests {
         assert!(render("while true do end", ctx(), None)
             .unwrap_err()
             .contains("预算"));
+    }
+    #[test]
+    fn snapshot_fixtures_still_enforce_instruction_limit() {
+        assert!(render_fixture("while true do end", ctx()).unwrap_err().contains("指令预算"));
+    }
+    #[test]
+    fn wall_time_limit_stops_a_short_script() {
+        assert!(render_chunk("for i=1,5000 do end", ctx(), None, Duration::ZERO)
+            .unwrap_err().contains("时间预算"));
     }
     #[test]
     fn memory_limit_stops_allocation() {

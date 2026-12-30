@@ -572,7 +572,7 @@ fn service_cards_render_live_snapshots() {
                         _ => json!({}),
                     };
                     let ctx = json!({"width":w,"height":h,"epochSeconds":1798234000,"now":"2026-12-26T10:00:00+08:00","surface":surface,"focused":surface=="detail","theme":theme,"actionFocus":0,"link":data,"state":view});
-                    let scene = crate::lua::render(&script, ctx, None)
+                    let scene = crate::lua::render_fixture(&script, ctx)
                         .unwrap_or_else(|e| panic!("{id} {surface}: {e}"))
                         .0;
                     let mut names = std::collections::HashSet::new();
