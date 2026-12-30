@@ -613,7 +613,7 @@ local function on_event(ctx,event)
         if id=="alarm-new" then
             local used={};for _,a in ipairs(alarms) do used[a.id]=true end
             local n=1;while used["alarm-local-"..n] do n=n+1 end
-            alarm={id="alarm-local-"..n,hour=7,minute=0,label="提醒",enabled=true,sound=s.defaultSound or "beep",volume=s.defaultVolume or 50,snoozeMinutes=5}
+            alarm={id="alarm-local-"..n,hour=7,minute=0,label="提醒",enabled=true,sound=s.defaultSound or "chime",volume=s.defaultVolume or 50,snoozeMinutes=5}
         else for _,a in ipairs(alarms) do if a.id==id:sub(6) then alarm=a;break end end end
         if not alarm then return nil end
         s.editor="alarm";s.editExisting=id~="alarm-new";s.editId=alarm.id;s.editHour=alarm.hour;s.editMinute=alarm.minute

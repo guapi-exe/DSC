@@ -87,6 +87,10 @@ impl Bus {
     }
     fn revoke(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
+        self.hide_card();
+        self.target.clear();
+    }
+    fn hide_card(&mut self) {
         if let Some(job) = self.output.take() {
             job.abort();
         }
@@ -94,7 +98,6 @@ impl Bus {
         self.link = None;
         self.capable = false;
         self.device_seen = None;
-        self.target.clear();
     }
     fn renew(&mut self) {
         if self.blocked {
@@ -231,10 +234,11 @@ impl Feed {
     }
 }
 
-// A paused file is still resumable from the local player, but its metadata
-// does not describe audio from a browser or another application.
+// Volume spikes, notification sounds and the audio tail after pausing are
+// independent of the selected media session. Only synthesize playback when
+// the OS and the local player both have no track to present.
 fn select_source(song: &mut Value, audible: bool) {
-    if audible && song["playing"] != true && song["key"].as_str().is_some_and(|k| !k.is_empty()) {
+    if audible && !song["key"].as_str().is_some_and(|k| !k.is_empty()) {
         *song = json!({"key":"", "playing":true});
     }
 }
@@ -270,7 +274,7 @@ pub async fn music_capture_access(app: tauri::AppHandle) -> Result<String, Strin
 }
 
 #[tauri::command]
-pub async fn music_output() -> Result<Value, String> {
+pub async fn music_output(settings:tauri::State<'_,crate::app_settings::SettingsManager>,cover_rev:Option<u64>) -> Result<Value, String> {
     let state = {
         let mut b = bus().lock().map_err(|_| "无法读取播放状态")?;
         b.renew();
@@ -282,22 +286,23 @@ pub async fn music_output() -> Result<Value, String> {
     };
     let mut song = super::preview();
     if song.is_none() {
-        song = super::local();
-        if song.as_ref().is_none_or(|s| s["playing"] != true) {
-            if let Ok(Some(other)) =
-                timeout(Duration::from_millis(500), super::system::sample()).await
-            {
-                if song.is_none() || other["playing"] == true {
-                    song = Some(other);
-                }
-            }
-        }
+        song = super::read_source(Duration::from_millis(500)).await;
     }
-    // Return display fields only. No PCM, lyrics, credentials or cover blobs.
+    // Only the current/next cue and changed artwork cross the UI bridge.
     let mut s = song.unwrap_or(Value::Null);
     select_source(&mut s, state["sound"] == true);
     let mut result = state;
+    let root=&settings.data_dir;
+    super::lyrics::resolve(root,&mut s,true);
+    result["autoLyrics"]=json!(super::lyrics::automatic(root));
+    if let Some(rev)=s["coverRev"].as_u64().filter(|r|Some(*r)!=cover_rev) {
+        if let Some(data)=s.get("cover") {result["cover"]=data.clone()}
+        else if let Ok(art)=super::CURRENT_ART.lock() {
+            if let Some((_,_,data))=art.as_ref().filter(|(key,id,_)|*key==s["key"] && *id==rev){result["cover"]=data.clone()}
+        }
+    }
     for k in [
+        "album","coverRev","lyricsState","lyricsSource","lyric","translation","nextLyric","cueMs","nextCueMs",
         "title",
         "artist",
         "playing",
@@ -371,6 +376,7 @@ pub(crate) fn disconnect() {
     if let Ok(mut b) = bus().lock() {
         b.revoke();
     }
+    if let Ok(mut source) = super::SOURCE.lock() { source.0 = None; }
     if let Ok(mut slot) = super::CURRENT.lock() {
         *slot = None;
     }
@@ -410,9 +416,6 @@ impl Link {
         song["capture"] = json!(b.ready);
         song["speakerAllowed"] = json!(b.allowed && b.recent());
         song["outputTicket"] = json!(b.ticket);
-        if song["key"] == "" && b.ready {
-            song["playing"] = json!(b.audible());
-        }
     }
     pub(super) fn accept(
         &mut self,
@@ -420,6 +423,15 @@ impl Link {
         base: &url::Url,
         target: &super::StreamingTarget,
     ) {
+        if reply["visible"] == false {
+            // The card left the visible deck. Keep the metadata relay, but
+            // release the capture lease and drop queued audio immediately.
+            if let Ok(mut b) = bus().lock() {
+                if b.epoch == self.epoch { b.hide_card(); }
+            }
+            self.supported = false;
+            return;
+        }
         if reply["rhythm"] != 1 {
             return;
         }
@@ -581,15 +593,30 @@ mod tests {
         assert!(!b.allowed && !b.speaking && !b.may_send_audio());
     }
     #[test]
-    fn external_audio_drops_paused_track_metadata_but_keeps_a_playing_source() {
-        let mut s = json!({"key":"dsc-1", "title":"Paused", "playing":false, "lrc":"old", "positionMs":100});
-        select_source(&mut s, false);
-        assert_eq!(s["title"], "Paused");
-        select_source(&mut s, true);
-        assert_eq!(s, json!({"key":"", "playing":true}));
-        let mut os = json!({"key":"active", "title":"OS", "playing":true});
-        select_source(&mut os, true);
-        assert_eq!(os["title"], "OS");
+    fn pause_keeps_timeline_despite_audio_tail_or_notification() {
+        for key in ["dsc-1", "system-session"] {
+            let mut s = json!({"key":key, "title":"Paused", "playing":false, "lrc":"example", "positionMs":100, "coverRev":9});
+            let expected = s.clone();
+            for audible in [true, false, true] {
+                select_source(&mut s, audible);
+                assert_eq!(s, expected);
+            }
+        }
+        let mut fallback = json!({"key":""});
+        select_source(&mut fallback, true);
+        assert_eq!(fallback, json!({"key":"", "playing":true}));
+    }
+    #[test]
+    fn hidden_card_releases_audio_but_keeps_the_relay_epoch() {
+        let mut b = Bus::new();
+        b.epoch = 15; b.device_seen = Some(Instant::now());
+        b.allowed = true; b.speaking = true; b.ticket = 8;
+        assert!(b.may_send_audio());
+        b.hide_card();
+        assert!(!b.may_send_audio() && !b.recent() && !b.allowed && b.ticket == 0);
+        assert_eq!(b.epoch, 15);
+        b.revoke();
+        assert_ne!(b.epoch, 15);
     }
     #[test]
     fn disconnect_and_fast_reconnect_discard_late_ack() {

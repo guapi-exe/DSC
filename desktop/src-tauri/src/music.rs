@@ -1,6 +1,11 @@
 //! Playback metadata and lyrics use the paired API. A separate bounded feed
 //! carries spectrum and (only after explicit user approval) playback samples.
 pub mod live;
+pub mod lyrics;
+mod catalog;
+#[cfg(test)]
+use catalog::pick_lyrics;
+static CURRENT_ART: Mutex<Option<(Value,u64,Value)>> = Mutex::new(None);
 use crate::{network, streaming::StreamingTarget};
 use serde_json::{json, Value};
 use std::{
@@ -141,6 +146,41 @@ fn local() -> Option<Value> {
     advance(&mut s, at.elapsed());
     Some(s)
 }
+// Media services can briefly report no session during pause/resume. Hold the
+// last actual observation for a bounded gap; a new song always wins instantly.
+#[derive(Default)]
+struct MediaSource(Option<(Value, Instant)>);
+impl MediaSource {
+    fn choose(&mut self, local: Option<Value>, os: Option<Value>, now: Instant) -> Option<Value> {
+        if local.as_ref().is_some_and(|s| s["playing"] == true) {
+            self.0 = None;
+            return local;
+        }
+        if let Some(other) = os {
+            let same = self.0.as_ref().is_some_and(|(s, _)| s["key"] == other["key"]);
+            if local.is_none() || same || other["playing"] == true {
+                self.0 = Some((other.clone(), now));
+                return Some(other);
+            }
+        } else if let Some((song, seen)) = &self.0 {
+            let age = now.saturating_duration_since(*seen);
+            if age < Duration::from_millis(1900) {
+                let mut held = song.clone();
+                advance(&mut held, age);
+                return Some(held);
+            }
+        }
+        self.0 = None;
+        local
+    }
+}
+static SOURCE: Mutex<MediaSource> = Mutex::new(MediaSource(None));
+async fn read_source(budget: Duration) -> Option<Value> {
+    let local = local();
+    let os = if local.as_ref().is_some_and(|s| s["playing"] == true) { None }
+        else { timeout(budget, system::sample()).await.ok().flatten() };
+    SOURCE.lock().ok()?.choose(local, os, Instant::now())
+}
 pub fn preview() -> Option<Value> {
     let (mut s, at) = CURRENT.lock().ok()?.clone()?;
     if at.elapsed() > Duration::from_secs(6) {
@@ -153,99 +193,8 @@ pub fn preview() -> Option<Value> {
 }
 
 #[cfg(windows)]
-mod system {
-    use super::*;
-    use sha2::{Digest, Sha256};
-    use windows::Media::Control::{
-        GlobalSystemMediaTransportControlsSession as Session,
-        GlobalSystemMediaTransportControlsSessionManager as Manager,
-        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
-    };
-    static MANAGER: OnceLock<Manager> = OnceLock::new();
-    async fn read() -> Option<(Session, Value)> {
-        if MANAGER.get().is_none() {
-            let _ = MANAGER.set(Manager::RequestAsync().ok()?.await.ok()?);
-        }
-        let session = MANAGER.get()?.GetCurrentSession().ok()?;
-        let properties = session.TryGetMediaPropertiesAsync().ok()?.await.ok()?;
-        let title = properties.Title().ok()?.to_string();
-        let artist = properties.Artist().unwrap_or_default().to_string();
-        if title.trim().is_empty() {
-            return None;
-        }
-        let app = session.SourceAppUserModelId().ok()?.to_string();
-        let album = properties.AlbumTitle().unwrap_or_default().to_string();
-        let info = session.GetPlaybackInfo().ok()?;
-        let controls = info.Controls().ok()?;
-        let play = info.PlaybackStatus().ok()? == Status::Playing;
-        let mut length = 0;
-        let mut pos = 0;
-        if let Ok(t) = session.GetTimelineProperties() {
-            length = (t.EndTime().unwrap_or_default().Duration / 10000).clamp(0, 86400000);
-            pos = (t.Position().unwrap_or_default().Duration / 10000).max(0);
-            if play && length > 0 {
-                if let Ok(stamp) = t.LastUpdatedTime() {
-                    let utc = chrono::Utc::now().timestamp_millis();
-                    let elapsed = utc - (stamp.UniversalTime / 10000 - 11644473600000);
-                    let rate = info.PlaybackRate().and_then(|r| r.Value()).unwrap_or(1.0);
-                    if (0..=length).contains(&elapsed) && rate > 0.0 && rate <= 4.0 {
-                        pos += (elapsed as f64 * rate) as i64;
-                    }
-                }
-            }
-            pos = pos.min(length);
-        }
-        let key = format!(
-            "{:x}",
-            Sha256::digest(format!("{app}\0{artist}\0{album}\0{title}\0{length}"))
-        );
-        let toggle = controls.IsPlayPauseToggleEnabled().unwrap_or(false)
-            || if play {
-                controls.IsPauseEnabled().unwrap_or(false)
-            } else {
-                controls.IsPlayEnabled().unwrap_or(false)
-            };
-        Some((
-            session,
-            json!({"key":key,"title":title.chars().take(180).collect::<String>(),"artist":artist.chars().take(160).collect::<String>(),
-            "durationMs":length,"positionMs":pos,"playing":play,"toggle":toggle,
-            "previous":controls.IsPreviousEnabled().unwrap_or(false),"next":controls.IsNextEnabled().unwrap_or(false),
-            "seek":length>0&&controls.IsPlaybackPositionEnabled().unwrap_or(false)}),
-        ))
-    }
-    pub async fn sample() -> Option<Value> {
-        read().await.map(|(_, v)| v)
-    }
-    pub async fn control(action: &str, reply: &Value, track: &Value) -> Option<bool> {
-        let (s, current) = read().await?;
-        if current["key"] != track["key"] || current[action] != true {
-            return None;
-        }
-        let operation = match action {
-            "toggle" => {
-                if current["playing"] != track["playing"] {
-                    return Some(true);
-                }
-                let c = s.GetPlaybackInfo().ok()?.Controls().ok()?;
-                if c.IsPlayPauseToggleEnabled().unwrap_or(false) {
-                    s.TryTogglePlayPauseAsync()
-                } else if current["playing"] == true {
-                    s.TryPauseAsync()
-                } else {
-                    s.TryPlayAsync()
-                }
-            }
-            "next" => s.TrySkipNextAsync(),
-            "previous" => s.TrySkipPreviousAsync(),
-            "seek" => {
-                let ms = reply["ms"].as_u64()?.min(current["durationMs"].as_u64()?);
-                s.TryChangePlaybackPositionAsync((ms as i64) * 10000)
-            }
-            _ => return None,
-        };
-        operation.ok()?.await.ok()
-    }
-}
+#[path = "music/smtc.rs"]
+mod system;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "music/players.rs"]
 mod system;
@@ -273,84 +222,9 @@ pub async fn music_authorize() -> Result<String, String> {
     Err("此系统无需单独授权播放器".into())
 }
 
-fn file_lyrics(song: &Value) -> Option<String> {
-    use std::io::Read;
-    let folder = dirs::audio_dir()?.join("Lyrics");
-    let title = song["title"].as_str()?;
-    let artist = song["artist"].as_str()?;
-    for name in [format!("{artist} - {title}.lrc"), format!("{title}.lrc")] {
-        if name.contains(['/', '\\', ':', '\0']) || name.starts_with('.') || name.len() > 240 {
-            continue;
-        }
-        let p = folder.join(name);
-        if !p
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file() && m.len() <= LIMIT as u64)
-        {
-            continue;
-        }
-        let mut lrc = String::new();
-        if std::fs::File::open(p)
-            .ok()?
-            .take((LIMIT + 1) as u64)
-            .read_to_string(&mut lrc)
-            .is_ok()
-            && valid_lyrics(&lrc)
-        {
-            return Some(lrc);
-        }
-    }
-    None
-}
-fn pick_lyrics(entries: &Value, title: &str, artist: &str, ms: u64) -> Option<String> {
-    let norm = |s: &str| s.trim().to_lowercase();
-    entries
-        .as_array()?
-        .iter()
-        .filter_map(|row| {
-            if norm(row["trackName"].as_str()?) != norm(title)
-                || norm(row["artistName"].as_str()?) != norm(artist)
-            {
-                return None;
-            }
-            let diff = (row["duration"].as_f64()? * 1000. - ms as f64).abs() as u64;
-            let lrc = row["syncedLyrics"].as_str()?;
-            if (ms != 0 && diff > 3000) || !valid_lyrics(lrc) {
-                return None;
-            }
-            Some((diff, lrc))
-        })
-        .min_by_key(|x| x.0)
-        .map(|(_, text)| text.to_owned())
-}
 #[tauri::command]
 pub async fn music_lyrics(title: String, artist: String, ms: u64) -> Result<String, String> {
-    if title.trim().is_empty()
-        || artist.trim().is_empty()
-        || title.len() > 768
-        || artist.len() > 768
-        || ms > 86400000
-    {
-        return Err("缺少歌名或歌手".into());
-    }
-    let client = reqwest::Client::builder()
-        .user_agent(concat!(
-            "DSC/",
-            env!("CARGO_PKG_VERSION"),
-            " (https://github.com/guapi-exe/DSC)"
-        ))
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(7))
-        .build()
-        .map_err(|_| "网络不可用")?;
-    let r = client
-        .get("https://lrclib.net/api/search")
-        .query(&[("track_name", &title), ("artist_name", &artist)])
-        .send()
-        .await
-        .map_err(|_| "歌词服务暂不可用")?;
-    let list = network::json_response(r, 2 * 1024 * 1024).await?;
-    pick_lyrics(&list, &title, &artist, ms).ok_or_else(|| "未匹配到同步歌词".into())
+    catalog::find("", &title, &artist, ms).await.map(|sheet|sheet.text).map_err(String::from)
 }
 async fn control(app: &tauri::AppHandle, action: &str, reply: &Value, song: &Value) -> bool {
     if !matches!(action, "previous" | "next" | "toggle" | "seek") || song[action] != true {
@@ -394,12 +268,11 @@ pub fn start(app: tauri::AppHandle, target: StreamingTarget) {
         };
         let mut live = live::Link::new();
         let mut key = Value::Null;
-        let mut lrc = None;
+        let settings = app.state::<crate::app_settings::SettingsManager>();
+        let mut last_sheet = None::<std::sync::Arc<lyrics::Sheet>>;
         let mut sent = false;
         let mut cover_ack = None;
         let mut failed = false;
-        let mut search: Option<tauri::async_runtime::JoinHandle<Result<String, String>>> = None;
-        let mut miss = false;
         let mut renewed = None::<Instant>;
         let mut requested = false;
         loop {
@@ -420,58 +293,40 @@ pub fn start(app: tauri::AppHandle, target: StreamingTarget) {
             }) {
                 break;
             }
-            let mut origin = local();
-            if origin.as_ref().is_none_or(|s| s["playing"] != true) {
-                if let Ok(Some(os)) = timeout(Duration::from_millis(950), system::sample()).await {
-                    if origin.is_none() || os["playing"] == true { origin = Some(os); }
-                }
-            }
+            let origin = read_source(Duration::from_millis(950)).await;
             let mut song = origin.unwrap_or_else(|| json!({"key":""}));
             if !live.current() { break; }
             live.prepare(&mut song);
             let cover = song.as_object_mut().and_then(|m| m.remove("cover"));
-            let supplied = song
-                .as_object_mut()
-                .and_then(|m| m.remove("lrc"))
-                .and_then(|v| v.as_str().filter(|s| valid_lyrics(s)).map(String::from));
             if song["key"] != key {
                 key = song["key"].clone();
                 renewed = None;
                 requested = false;
                 cover_ack = None;
-                search = None;
-                miss = false;
                 failed = false;
                 sent = false;
-                let meta = song.clone();
-                lrc = if key == "" {
-                    None
-                } else if supplied.is_some() {
-                    supplied
-                } else {
-                    tauri::async_runtime::spawn_blocking(move || file_lyrics(&meta))
-                        .await
-                        .ok()
-                        .flatten()
-                };
-            } else if supplied.is_some() && supplied != lrc {
-                lrc = supplied;
-                sent = false;
-                search = None;
+                last_sheet = None;
+                if let Ok(mut art) = CURRENT_ART.lock() { *art = None; }
             }
-            if let Some(pending) = search.as_mut() {
-                if let Ok(result) = timeout(Duration::from_millis(2), pending).await {
-                    lrc = result.ok().and_then(Result::ok);
-                    sent = false;
-                    miss = lrc.is_none();
-                    search = None;
-                    if let Some(ref text) = lrc {
-                        if key.as_str().is_some_and(|k| k.starts_with("dsc-")) {
-                            let _ = app.emit("music-lyrics", json!({"key":key,"text":text}));
-                        }
+            if let (Some(data),Some(rev))=(cover.as_ref(),song["coverRev"].as_u64()) {
+                if let Ok(mut art) = CURRENT_ART.lock() {
+                    if !art.as_ref().is_some_and(|(_,old,_)| *old==rev) {
+                        *art = Some((key.clone(),rev,data.clone()));
                     }
                 }
             }
+            let sheet = lyrics::resolve(&settings.data_dir,&mut song,false);
+            if let Some(m)=song.as_object_mut() {m.remove("lrc");}
+            if let Some(new)=&sheet {
+                if last_sheet.as_ref().is_none_or(|old|!std::sync::Arc::ptr_eq(old,new)) {
+                    sent=false;
+                    if key.as_str().is_some_and(|k| k.starts_with("dsc-")) && song["lyricsSource"]!="player" {
+                        let _ = app.emit("music-lyrics", json!({"key":key,"text":new.text}));
+                    }
+                }
+            }
+            let miss=matches!(song["lyricsState"].as_str(),Some("error"|"missing"));
+            last_sheet=sheet;
             if requested {
                 with_levels(&mut song);
             }
@@ -480,15 +335,15 @@ pub fn start(app: tauri::AppHandle, target: StreamingTarget) {
             }
             add_extras(
                 &mut song,
-                if sent { None } else { lrc.as_deref() },
+                if sent { None } else { last_sheet.as_ref().map(|v| v.text.as_str()) },
                 cover.as_ref(),
                 cover_ack,
             );
             if !live.current() { break; }
             let offered = song.get("cover").is_some();
+            song["metadataWhileHidden"] = json!(true);
             song["failed"] = json!(failed);
             song["noLyrics"] = json!(miss);
-            miss = false;
             failed = false;
             let request = network::request(
                 &base,
@@ -512,14 +367,8 @@ pub fn start(app: tauri::AppHandle, target: StreamingTarget) {
                 cover_ack = song["coverRev"].as_u64();
             }
             if let Some(action) = reply["action"].as_str() {
-                if action == "lyrics" && lrc.is_none() {
-                    if search.is_none() {
-                        search = Some(tauri::async_runtime::spawn(music_lyrics(
-                            song["title"].as_str().unwrap_or_default().into(),
-                            song["artist"].as_str().unwrap_or_default().into(),
-                            song["durationMs"].as_u64().unwrap_or(0),
-                        )));
-                    }
+                if action == "lyrics" {
+                    let _ = lyrics::request(key.as_str().unwrap_or_default());
                 } else {
                     failed = !control(&app, action, &reply, &song).await;
                 }
@@ -531,17 +380,35 @@ pub fn start(app: tauri::AppHandle, target: StreamingTarget) {
                 let _ = app.emit("music-meter", &key);
                 renewed = Some(Instant::now());
             }
-            let interval = if live.supported && song["capture"] == true { 380 } else if key == "" { 900 } else if requested && song.get("levels").is_some() { 85 } else { 320 };
+            let interval = if reply["visible"] == false { 1150 } else if live.supported && song["capture"] == true { 380 } else if key == "" { 900 } else if requested && song.get("levels").is_some() { 85 } else { 320 };
             tokio::time::sleep(Duration::from_millis(interval)).await;
         }
         if let Ok(mut slot) = CURRENT.lock() {
             *slot = None;
         }
+        if let Ok(mut art) = CURRENT_ART.lock() { *art = None; }
     });
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transient_missing_player_does_not_clear_a_paused_song() {
+        let t = Instant::now();
+        let mut source = MediaSource::default();
+        let tick = |ms| t + Duration::from_millis(ms);
+        let os = json!({"key":"OS", "playing":true, "positionMs":3000, "durationMs":60000});
+        let local = Some(json!({"key":"dsc-other", "playing":false}));
+        source.choose(local.clone(), Some(os.clone()), t);
+        assert_eq!(source.choose(None, None, tick(200)).unwrap()["positionMs"], 3200);
+        let mut paused = os;
+        paused["playing"] = json!(false);
+        assert_eq!(source.choose(local, Some(paused.clone()), tick(250)), Some(paused.clone()));
+        assert_eq!(source.choose(None, None, tick(1400)), Some(paused));
+        assert_eq!(source.choose(None, None, tick(2200)), None);
+        let next = json!({"key":"another", "playing":true});
+        assert_eq!(source.choose(None, Some(next.clone()), tick(2300)), Some(next));
+    }
     #[test]
     fn meter_is_scoped_to_the_playing_track() {
         let mut song = json!({"key":"dsc-a","playing":true,"meter":true});

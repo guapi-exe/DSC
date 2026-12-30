@@ -137,7 +137,8 @@ local function render(ctx)
     local disconnected=remote and not m.connected
     local active=not disconnected and m.title and m.title~=""
     local song=active and m.title or disconnected and "等待电脑连接" or remote and ((m.playing or m.capture) and "电脑音频" or "等待播放") or "本机音乐"
-    local source=remote and "电脑" or "本机"
+    local source=remote and (active and m.source and m.source~="" and m.source or "电脑") or "本机"
+    local album=active and m.album and m.album~="" and m.album~=m.title and m.album~=m.artist and m.album or nil
     local artist=active and m.artist and m.artist~="" and m.artist or remote and (disconnected and "打开电脑上的 DSC" or m.source and m.source~="" and m.source or "系统音频") or active and "本地曲库" or "TF 卡 · Music"
     local page=m.page or 0
     local message=m.message and m.message~="" and m.message
@@ -147,6 +148,19 @@ local function render(ctx)
     local lines=m.lines or {}
     local cue=lines[m.line or 0]
     local lyric=cue and cue.text~="" and cue.text
+    local later=lines[(m.line or 0)+1]
+    local upcoming=later and later.text~="" and later.text
+    local translation=cue and cue.translation and cue.translation~="" and cue.translation
+    -- The native renderer rolls only consecutive cues on the same sheet.
+    -- Keep the IDs positional, even at the start/end and on bilingual tracks.
+    local function cue_text(id,x,y,w,h,text,size,tone,align)
+        d.node({id=id,type="text",x=x,y=y,width=w,height=h,text=text or "",fontSize=size,
+                color=tone,align=align,revision=m.cueRevision or 0})
+    end
+    local state=m.lyricsState
+    local retry=state=="missing" or state=="error"
+    local manual=state=="disabled" or state=="manual" or state=="none"
+    local hint=({searching="正在匹配歌词…",retrying="歌词服务暂时不可用，将自动重试",missing="未找到此版本的同步歌词",error="歌词服务暂不可用"})[state]
     local state=disconnected and "离线" or m.buffering and "正在缓冲" or m.playing and "正在播放" or active and "已暂停" or remote and "已连接" or "未播放"
     local rate=active and (m.kbps or 0)>0 and ((m.approximate and "≈" or "")..string.format("%.0f kbps",m.kbps)) or ""
     if d.high and rate~="" and not disconnected and (not d.small or not DSC or DSC.field(ctx,4)) then state=rate.."   ·   "..state end
@@ -210,7 +224,7 @@ local function render(ctx)
         local stack=h>=425
         local showArtist=not d.low and (not DSC or DSC.field(ctx,1))
         local hasTime=active and dur>0 and knownPos and not d.low and (not DSC or DSC.field(ctx,3))
-        local line=message or (active and d.high and (not DSC or DSC.field(ctx,2)) and lyric)
+        local line=message or (active and d.high and (not DSC or DSC.field(ctx,2)) and (lyric or upcoming or album))
         local bottom=h-(hasTime and 47 or 16)
         local wh=math.min(stack and 170 or 95,h*(stack and .26 or .23))
         local top=bottom-wh-9
@@ -223,12 +237,12 @@ local function render(ctx)
         local y=stack and py+side+8 or (top+49-textH)/2
         d.icon("note",20,18,21,"music",p.fg)
         d.text("caption",48,12,82,32,"音乐",20)
-        local origin=remote and m.speakerActive and "音箱" or source
+        local origin=remote and m.speakerActive and "音箱" or trim(source,math.max(4,(w-150)/16-#state/3-4))
         d.text("playing",130,14,w-150,28,origin.."   ·   "..state,16,disconnected and p.amber or m.playing and p.green or p.muted,"right")
         record(stack and (w-side)/2 or 20,py,side)
         d.text("song",tx,y,tw,40,trim(song,tw/27),26,p.fg,align)
         if showArtist then d.text("artist",tx,y+40,tw,30,trim(artist,tw/19),18,p.muted,align) end
-        if line then d.text("lyric",tx,y+(showArtist and 70 or 40),tw,30,trim(line,tw/18),17,message and p.amber or p.fg,align) end
+        if line then cue_text("lyric",tx,y+(showArtist and 70 or 40),tw,30,trim(line,tw/18),17,message and p.amber or lyric and p.fg or p.muted,align) end
         waves(w/2,bottom-wh/2,4,w/2-24,wh,false)
         if hasTime then
             progress(86,h-25,w-172,4)
@@ -254,7 +268,7 @@ local function render(ctx)
     local rh=rail-top-24
     d.header(remote and "音乐律动" or "本机音乐",nil,false)
     local status=message or d.low and state or source.."  ·  "..state
-    local match=remote and not lyrics and active and dur>0 and m.artist and m.artist~=""
+    local match=remote and (retry or manual) and not lyrics and active and dur>0 and m.artist and m.artist~=""
     local statusWidth=(lyrics or match) and 548 or 704
     d.text("status",288,23,statusWidth,32,trim(status,statusWidth/18),17,(message or disconnected) and p.amber or m.playing and p.green or p.muted,"right")
     if lyrics then button("large",857,11,139,large and (remote and "返回律动" or "封面与歌词") or "大字歌词") end
@@ -282,12 +296,15 @@ local function render(ctx)
         local align=tall and "center" or "left"
         record(tall and (1024-a)/2 or 50,tall and 94 or 102,a)
         d.text("song",tx,ty,tw,65,trim(song,tw/43),41,p.fg,align)
-        d.text("artist",tx,ty+66,tw,40,trim(artist,tw/23),22,p.muted,align)
+        local byline=album and artist.."   ·   "..album or artist
+        d.text("artist",tx,ty+66,tw,40,trim(byline,tw/23),22,p.muted,align)
         waves(512,tall and 752 or 354,7,440,tall and 440 or 190,true)
         local ly=tall and 997 or 463
         if lyrics then
-            d.text("word-3",46,ly,932,39,trim(lyric or "",932/26),25,p.fg,"center")
-            d.text("word-3-tr",46,ly+36,932,28,trim(cue and cue.translation or "",932/18),17,p.muted,"center")
+            cue_text("word-3",46,ly,932,39,trim(lyric or upcoming or "",932/26),25,lyric and p.fg or p.muted,"center")
+            cue_text("word-3-tr",46,ly+36,932,28,trim(translation or lyric and upcoming or "",932/18),17,p.muted,"center")
+        elseif hint and active then
+            d.text("lyric-hint",46,ly+6,932,36,hint,19,p.muted,"center")
         elseif not disconnected and m.playing and m.capture==false and not m.levels then
             d.text("no-audio",46,ly+6,932,36,"电脑音频采集不可用",20,p.amber,"center")
         end
@@ -319,9 +336,7 @@ local function render(ctx)
             d.icon("input-icon",40,controls-13,26,"monitor",p.muted)
             d.text("input",79,controls-16,220,32,kind,18,p.muted)
         end
-        if match then
-            button("lyrics",857,11,139,"匹配歌词","refresh-cw")
-        end
+        if match then button("lyrics",857,11,139,retry and "重新匹配" or "匹配歌词","refresh-cw") end
         local label=m.speaker and (m.speakerActive and "音箱播放中" or "音箱待机") or "音箱已关闭"
         local cy=controls
         d.box("speaker-surface",773,cy-29,223,58,p.rail,15)
@@ -375,24 +390,23 @@ local function render(ctx)
             local offset=tall and (large and 111 or 24) or 0
             local step=(rh-offset*2)/5
             local lastCue=-1
-            for i,row in ipairs(lines) do
-                local current=i==m.line
-                local slot=i-(m.line or 0)
-                if slot>=-2 and slot<=2 then
-                    local cy=top+offset+step*(slot+2.5)
-                    local id="word-"..i
-                    local size=large and (current and 40 or 27) or (current and 30 or 22)
-                    local label=row.text~="" and row.text or "···"
-                    local width=rw-70
-                    local wrap=trim(label,width/size)~=label and not row.translation
-                    if wrap then size=math.min(size,large and 28 or 22) end
-                    local height=wrap and 70 or large and 53 or 41
-                    local align=(large or tall) and "center" or "left"
-                    local tone=current and p.fg or math.abs(slot)==1 and p.muted or (ctx.theme=="light" and "#747579" or "#898A90")
-                    d.text(id,x+8,cy-height/2-(row.translation and (large and 15 or 12) or 0),width,height,trim(label,width/size*(wrap and 1.85 or 1)),size,tone,align)
-                    if row.translation then d.text(id.."-tr",x+8,cy+(large and 11 or 9),width,large and 29 or 28,trim(row.translation,width/(large and 23 or 17)),large and 20 or 16,current and p.green or tone,align) end
-                    if m.seek and row.ms<dur and row.ms~=lastCue then lastCue=row.ms;d.action("cue-"..row.ms,x,cy-step/2,rw-54,step-1,trim(label,16)) end
-                end
+            local width=rw-70
+            local align=(large or tall) and "center" or "left"
+            for slot=-2,2 do
+                local row=lines[(m.line or 0)+slot]
+                local current=slot==0
+                local cy=top+offset+step*(slot+2.5)
+                local id="word-"..(slot+3)
+                local size=large and (current and 40 or 27) or (current and 30 or 22)
+                local label=row and (row.text~="" and row.text or "···") or ""
+                local tr=row and row.translation and row.translation~="" and row.translation
+                local wrap=trim(label,width/size)~=label and not tr
+                if wrap then size=math.min(size,large and 28 or 22) end
+                local height=wrap and 70 or large and 53 or 41
+                local tone=current and p.fg or math.abs(slot)==1 and p.muted or (ctx.theme=="light" and "#747579" or "#898A90")
+                cue_text(id,x+8,cy-height/2-(tr and (large and 15 or 12) or 0),width,height,trim(label,width/size*(wrap and 1.85 or 1)),size,tone,align)
+                cue_text(id.."-tr",x+8,cy+(large and 11 or 9),width,large and 29 or 28,trim(tr or "",width/(large and 23 or 17)),large and 20 or 16,current and p.green or tone,align)
+                if row and m.seek and row.ms<dur and row.ms~=lastCue then lastCue=row.ms;d.action("cue-"..row.ms,x,cy-step/2,rw-54,step-1,trim(label,16)) end
             end
         end
     end

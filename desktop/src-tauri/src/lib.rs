@@ -1613,7 +1613,7 @@ pub fn run() {
                                             }
                                         });
                                     }
-                                    if status["musicRemote"]==true && mode.as_deref()==Some("cards") {
+                                    if (status["musicRemote"]==true || status["musicMetadata"]==true) && mode.as_deref()==Some("cards") {
                                         music::start(stream_handle.clone(), target.clone());
                                     }
                                     if status["computerMonitor"]==true && mode.as_deref()==Some("cards") && status["computerIdle"]!=true {
@@ -1816,6 +1816,9 @@ pub fn run() {
             music::live::music_speaker,
             music::live::music_transport,
             music::music_lyrics,
+            music::lyrics::music_track_lyrics,
+            music::lyrics::music_queue_lyrics,
+            music::lyrics::music_auto_lyrics,
             get_streaming_workspace,
             streaming_auto_ready,
             save_streaming_config,

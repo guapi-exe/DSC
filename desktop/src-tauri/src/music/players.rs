@@ -56,6 +56,7 @@ impl Track {
         );
         Some(
             json!({"key":key, "source":source, "title":title, "artist":artist,
+            "album":label(&self.album,160),"musicTrack":!artist.is_empty(),
             "durationMs":duration,"positionMs":position,"playing":self.playing,
             "toggle":self.toggle,"previous":self.previous,"next":self.next,
             "seek":self.seek && duration > 0 && self.position.is_some()}),

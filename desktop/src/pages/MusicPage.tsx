@@ -186,6 +186,12 @@ function Stage({ song, initial, close }: { song: Track; initial: View; close: ()
   const lrc = useRef<HTMLInputElement>(null);
   const hasLyrics = !!p.lines.length;
   const large = view === 'focus' && hasLyrics;
+  const retry = p.lyricState === 'missing' || p.lyricState === 'error';
+  const manual = ['disabled', 'manual', 'incomplete'].includes(p.lyricState);
+  const emptyText = p.loading ? '正在载入歌词…' : ['searching', 'retrying'].includes(p.lyricState) ? '正在匹配歌词…'
+    : p.lyricState === 'interrupted' ? '正在重新连接播放器…'
+    : p.lyricState === 'missing' ? '未找到此版本的同步歌词' : p.lyricState === 'error' ? '暂时无法连接歌词源'
+    : p.lyricState === 'checking' ? '正在读取本地歌词…' : '暂无同步歌词';
   const queue = view === 'queue';
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -194,8 +200,8 @@ function Stage({ song, initial, close }: { song: Track; initial: View; close: ()
   }, []);
   const attach = <div className="mu-tools">
     <button disabled={p.loading} onClick={() => lrc.current?.click()}><Upload size={15}/>导入歌词</button>
-    {desktopRuntime && song.artist && <button disabled={p.loading} title="用歌名与歌手查询 LRCLIB" onClick={() => void p.attach()}>
-      {p.loading ? <LoaderCircle size={15} className="spin"/> : <Search size={15}/>}{p.loading ? '正在匹配' : '在线匹配歌词'}
+    {desktopRuntime && song.artist && !hasLyrics && (manual || retry) && <button disabled={p.loading} title="按歌名和歌手查询同步歌词" onClick={() => void p.attach()}>
+      {p.loading ? <LoaderCircle size={15} className="spin"/> : <Search size={15}/>}{p.loading ? '正在匹配' : retry ? '重新匹配' : '匹配歌词'}
     </button>}
   </div>;
   return createPortal(<dialog className="mu-stage" ref={dialog} onCancel={close} aria-label="大屏播放">
@@ -224,7 +230,7 @@ function Stage({ song, initial, close }: { song: Track; initial: View; close: ()
           {queue ? <Queue stage/> : hasLyrics ? <>
             <Lyrics active={currentLine(p.position)} lines={p.lines} duration={p.duration} large={large}/>
             {!large && attach}
-          </> : <div className="mu-empty"><Music size={36} strokeWidth={1.5}/><b>暂无同步歌词</b>{attach}</div>}
+          </> : <div className="mu-empty"><Music size={36} strokeWidth={1.5}/><b>{emptyText}</b>{attach}</div>}
         </section>
       </div>
       <footer className="mu-footer">

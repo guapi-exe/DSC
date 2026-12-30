@@ -63,7 +63,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 winreg = "0.56"
-windows = { version = "0.62.2", features = ["Win32_Media_Audio", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Media_Control", "Foundation", "UI_Notifications_Management", "ApplicationModel", "Foundation_Collections"] }
+windows = { version = "0.62.2", features = ["Win32_Media_Audio", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Media_Control", "Graphics_Imaging", "Storage_Streams", "Foundation", "UI_Notifications_Management", "ApplicationModel", "Foundation_Collections"] }
 windows-sys = { version = "0.61.2", features = ["Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -59,7 +59,7 @@ export const player = {
   get meter() { return meter.available ? meter : undefined; },
   get kbps() { return audioKbps(payloadBytes, this.duration); },
   queue: [] as Track[], index: -1, lines: [] as Line[], mode: 0,
-  error: '', lyricStatus: '', loading: false, buffering: false, cover: undefined as Cover | undefined,
+  error: '', lyricStatus: '', lyricState: '', loading: false, buffering: false, cover: undefined as Cover | undefined,
   get current(): Track | undefined { return this.queue[this.index]; },
   get modeName() { return modes[this.mode]; },
   get duration() { return Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : 0; },
@@ -111,7 +111,7 @@ export const player = {
   choose(index: number, autoplay = true) {
     if (!this.queue[index]) return;
     audio.pause(); release();
-    this.index = index; this.lines = []; this.error = ''; this.lyricStatus = ''; this.loading = false;
+    this.index = index; this.lines = []; this.lyricState = ''; this.error = ''; this.lyricStatus = ''; this.loading = false;
     const track = this.queue[index];
     key = `dsc-${Date.now()}-${++lyricRevision}`;
     const token = key;
@@ -143,7 +143,7 @@ export const player = {
   seek(ms: number) { if (this.duration && Number.isFinite(ms)) { audio.currentTime = Math.max(0, Math.min(ms, this.duration))/1000; publish(); } },
   clear() {
     audio.pause(); key = ''; ++lyricRevision; this.queue = []; this.index = -1;
-    this.lines = []; this.lyricStatus = ''; this.error = ''; this.loading = false;
+    this.lines = []; this.lyricStatus = ''; this.lyricState = ''; this.error = ''; this.loading = false;
     audio.removeAttribute('src'); audio.load(); release(); publish();
   },
   async attach(file?: File) {
@@ -172,6 +172,39 @@ function release() {
   ++attempt;
   ++artRevision; sentCover=undefined; sentLyrics='';
 }
+// A single pending read per track. Switching or importing a file invalidates
+// both the timer and any unfinished reply; IPC never queues behind a web request.
+let lookupTimer = 0, lookupEpoch = 0;
+function followLyrics(track: Track | undefined, token: string, playing: boolean) {
+  const epoch = ++lookupEpoch;
+  clearTimeout(lookupTimer);
+  if (!track || !playing || !track.artist || track.lrc || track.companion || !player.duration || player.loading) return;
+  const current = () => token === key && epoch === lookupEpoch && !track.lrc && !player.loading && !audio.paused;
+  let ipcFailures = 0;
+  const update = async () => {
+    if (!current()) return;
+    try {
+      const reply = await command<{ state: string; text?: string; retryInMs?: number | null }>('music_queue_lyrics', { key: token });
+      if (!current()) return;
+      if (reply.text) { applyLyrics(reply.text); return; }
+      if (player.lyricState !== reply.state) { player.lyricState = reply.state; notify(); }
+      ipcFailures = 0;
+      if (reply.retryInMs != null && Number.isFinite(reply.retryInMs)) {
+        lookupTimer = window.setTimeout(update, Math.min(90_100, Math.max(350, reply.retryInMs)));
+      } else if (['checking', 'searching', 'retrying'].includes(reply.state)) {
+        lookupTimer = window.setTimeout(update, reply.state === 'retrying' ? 1500 : 350);
+      }
+    } catch {
+      if (!current()) return;
+      // A failed IPC poll is not evidence that a lyric service is down.
+      ipcFailures++;
+      player.lyricState = ipcFailures < 3 ? 'searching' : 'interrupted';
+      notify();
+      lookupTimer = window.setTimeout(update, ipcFailures < 3 ? 1500 : 15000);
+    }
+  };
+  void update();
+}
 function publish() {
   notify();
   if (!desktopRuntime) return;
@@ -183,7 +216,10 @@ function publish() {
     ...(art?.jpeg && art!==sentCover ? {cover:art.jpeg, coverRev:artRevision} : {}),
     positionMs: player.position, durationMs: player.duration, previous: more, next: more, toggle: true, seek: !!player.duration, ...(t.lrc && sentLyrics!==t.lrc ? {lrc: t.lrc} : {})} : null;
   sentCover=art; sentLyrics=t?.lrc || '';
-  sending = sending.then(() => command<void>('music_local', {sample})).catch(() => { if (sample?.key === key) { sentCover=undefined;sentLyrics='';player.error = '播放状态未同步，请检查桌面应用版本。'; notify(); } });
+  const token = key;
+  sending = sending.then(() => command<void>('music_local', {sample})).then(() => {
+    if (token === key) followLyrics(t, token, !!sample?.playing);
+  }).catch(() => { if (sample?.key === key) { sentCover=undefined;sentLyrics='';player.error = '播放状态未同步，请检查桌面应用版本。'; notify(); } });
 }
 for (const event of ['playing','pause','waiting','seeked','loadedmetadata','durationchange']) {
   audio.addEventListener(event, () => {
@@ -230,6 +266,6 @@ if (desktopRuntime) {
     else if (p.action === 'previous' || p.action === 'next') player.step(p.action === 'next' ? 1 : -1);
   });
   void listen<{key:string; text:string}>('music-lyrics', ({payload:p}) => {
-    if (key && p.key === key && !player.current?.lrc) applyLyrics(p.text);
+    if (key && p.key === key && !player.current?.lrc && !player.loading) applyLyrics(p.text);
   });
 }

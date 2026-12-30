@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, LoaderCircle, MonitorSpeaker, Pause, Play, SkipBack, SkipForward, Speaker } from 'lucide-react';
+import { AudioLines, Disc3, FileMusic, Search, LoaderCircle, MonitorSpeaker, Pause, Play, SkipBack, SkipForward, Speaker } from 'lucide-react';
 import { command, desktopRuntime, hostPlatform } from '../bridge';
 import { useDesk } from '../context';
 import { useWindowVisible } from '../visibility';
@@ -15,8 +15,10 @@ type Action = 'previous' | 'toggle' | 'next';
 type Output = {
   capture: boolean; captureBlocked?: boolean; sound: boolean; connected: boolean; linked: boolean; id: string;
   speakerAllowed: boolean; speaker: boolean; speakerActive: boolean; requested: boolean;
+  album?: string; coverRev?: number; cover?: string; autoLyrics?: boolean;
+  lyricsState?: string; lyricsSource?: string; lyric?: string; translation?: string; nextLyric?: string;
   title?: string; artist?: string; source?: string; key?: string; playing?: boolean;
-  durationMs?: number; positionMs?: number; kbps?: number;
+  durationMs?: number; positionMs?: number; kbps?: number; cueMs?: number; nextCueMs?: number;
 } & Partial<Record<Action, boolean>>;
 
 type Signal = 'system' | 'local' | 'idle';
@@ -77,22 +79,37 @@ function useOutput(visible: boolean) {
     const timer = setTimeout(() => setUnavailable(true), 4000);
     return () => clearTimeout(timer);
   }, [active, output?.capture]);
+  const artwork = useRef<{ rev: number; data: string } | undefined>(undefined);
   const version = useRef(0);
+  const pollDelay = useRef(400);
   const refresh = useCallback(async () => {
     if (!desktopRuntime || document.hidden) return;
     const request = ++version.current;
     try {
-      const state = await command<Output>('music_output');
-      if (request === version.current) { setOutput(state); setFailure(''); }
+      const state = await command<Output>('music_output', { coverRev: artwork.current?.rev ?? null });
+      if (request === version.current) {
+        if (state.cover && state.coverRev) artwork.current = { rev: state.coverRev, data: state.cover };
+        if (state.coverRev && artwork.current?.rev === state.coverRev) state.cover = artwork.current.data;
+        if (!state.coverRev) artwork.current = undefined;
+        const untilCue = state.playing && state.nextCueMs != null && state.positionMs != null
+          ? state.nextCueMs - state.positionMs : 400;
+        pollDelay.current = untilCue < 0 ? 400 : Math.max(45, Math.min(400, untilCue + 8));
+        setOutput(state); setFailure('');
+      }
     } catch (e) {
-      if (request === version.current) setFailure(errorText(e));
+      if (request === version.current) { pollDelay.current = 400; setFailure(errorText(e)); }
     }
   }, []);
   useEffect(() => {
     if (!active || !desktopRuntime) return;
-    void refresh();
-    const timer = window.setInterval(refresh, 700);
-    return () => { clearInterval(timer); ++version.current; };
+    let timer: number | undefined;
+    let stopped = false;
+    async function poll() {
+      await refresh();
+      if (!stopped) timer = window.setTimeout(poll, pollDelay.current);
+    }
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); ++version.current; };
   }, [active, refresh]);
   return { output, failure, active, unavailable, refresh };
 }
@@ -110,7 +127,7 @@ function ScreenSpeaker({ state, failure, refresh }: { state?: Output; failure: s
     : !id ? '请在已配对的屏幕上打开音乐卡片' : busy ? '正在更新…'
     : !state.capture ? '电脑输出尚未就绪' : playing ? '正在出声' : enabled ? '已开启，等待声音'
     : allowed ? '已授权，等待屏幕开启' : state.requested ? '屏幕请求使用音箱，请在此授权'
-    : state.linked ? '仅同步频谱' : '正在连接音乐卡片…';
+    : state.linked ? '仅同步播放信息和频谱' : '正在连接音乐卡片…';
   useEffect(() => setError(''), [id]);
   async function toggle(value: boolean) {
     setBusy(true); setError('');
@@ -194,6 +211,96 @@ function MacPlayerAccess({ refresh }: { refresh: () => Promise<void> }) {
   </div>;
 }
 
+
+function LyricsTools({ song, refresh }: { song: Output; refresh: () => Promise<void> }) {
+  const upload = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const retry = song.lyricsState === 'missing' || song.lyricsState === 'error';
+  const manual = song.lyricsState === 'manual' || song.lyricsState === 'disabled' || (!song.autoLyrics && (!song.lyricsState || song.lyricsState === 'none'));
+  const canMatch = !song.lyricsSource && !!song.artist && !!song.title && (manual || retry);
+  async function perform(commandName: string, args: Record<string, unknown>) {
+    setBusy(true); setError('');
+    try { await command(commandName, args); await refresh(); }
+    catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+  async function load(file?: File) {
+    if (!file) return;
+    setError('');
+    if (!/\.lrc$/i.test(file.name) || file.size > 65536) { setError('请选择不超过 64 KiB 的 LRC 文件'); return; }
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const charset = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
+      let text: string;
+      try { text = new TextDecoder(charset, { fatal: true }).decode(bytes); }
+      catch { text = new TextDecoder('gb18030', { fatal: true }).decode(bytes); }
+      await perform('music_track_lyrics', { key: song.key, text });
+    } catch { setError('无法读取文件，请检查歌词编码'); }
+  }
+  return <div className="mix-lyric-tools">
+    <label title="优先读取本地歌词。开启后，用歌名和歌手依次查询 QQ 音乐、网易云音乐或 LRCLIB。">
+      <Toggle label="联网自动匹配歌词" disabled={busy} checked={!!song.autoLyrics}
+        onChange={enabled => void perform('music_auto_lyrics', { enabled })}/>
+      自动联网匹配歌词
+    </label>
+    {canMatch && <button type="button" disabled={busy} title="按歌名和歌手查询同步歌词"
+      onClick={() => void perform('music_track_lyrics', { key: song.key, text: null })}>
+      {busy ? <LoaderCircle className="spin" size={15}/> : <Search size={15}/>}{retry ? '重新匹配' : '匹配歌词'}
+    </button>}
+    <input ref={upload} type="file" accept=".lrc" hidden onChange={e => { void load(e.target.files?.[0]); e.target.value = ''; }}/>
+    <button type="button" disabled={busy} onClick={() => upload.current?.click()}><FileMusic size={15}/>导入 LRC</button>
+    {error && <div role="alert">{error}</div>}
+  </div>;
+}
+
+// Keep one previous cue only. Remounting NowPlaying on a track change never
+// carries a line over to a different song. A seek skips intermediate rows.
+function CueRoll({ song, line, next }: { song: Output; line: string; next?: string }) {
+  const stamp = song.cueMs ?? -1;
+  const current = { stamp, line, next, successor: song.nextCueMs };
+  const [rows, setRows] = useState<{ active: typeof current; previous?: typeof current }>(() => ({ active: current }));
+  if (rows.active.stamp !== stamp || rows.active.line !== line || rows.active.next !== next || rows.active.successor !== current.successor) {
+    const forward = !!song.playing && rows.active.stamp >= 0 && stamp > rows.active.stamp
+      && rows.active.successor === stamp && (song.positionMs ?? stamp) - stamp < 860;
+    setRows({ active: current, previous: forward ? rows.active : undefined });
+  }
+  const pair = (row: typeof current, leaving: boolean) =>
+    <div key={row.stamp} className={leaving ? 'mix-cue-leave' : rows.previous ? 'mix-cue-enter' : undefined}
+      aria-hidden={leaving || undefined}
+      onAnimationEnd={leaving ? () => setRows(latest => latest.previous === row ? { active: latest.active } : latest) : undefined}>
+      <strong title={row.line}>{row.line}</strong>{row.next && <span title={row.next}>{row.next}</span>}
+    </div>;
+  return <div className="mix-cues" data-ready={!!song.lyric}>
+    {rows.previous && pair(rows.previous, true)}{pair(current, false)}
+  </div>;
+}
+
+function NowPlaying({ song, refresh }: { song: Output; refresh: () => Promise<void> }) {
+  const meta = [song.artist, song.album && song.album !== song.title ? song.album : null].filter(Boolean).join(' · ');
+  const message = song.lyricsSource ? '前奏' : song.lyricsState === 'missing' ? '未找到此版本的同步歌词' : song.lyricsState === 'error' ? '暂时无法连接歌词源'
+    : song.lyricsState === 'retrying' || song.lyricsState === 'searching' ? '正在匹配歌词…'
+    : song.lyricsState === 'incomplete' ? '歌曲信息不完整，可导入 LRC' : '';
+  const line = song.lyric || song.nextLyric || message;
+  const next = song.lyric && (song.translation || song.nextLyric);
+  return <div className="mix-playing">
+    <div className="mix-album">
+      {song.cover ? <img alt="" src={'data:image/jpeg;base64,' + song.cover}/> : <Disc3 size={68} strokeWidth={1}/>}
+    </div>
+    <div className="mix-track">
+      <div className="mix-player-name">{song.source || '电脑播放器'}{song.kbps ? ' · ' + song.kbps + ' kbps' : ''}</div>
+      <h2 title={song.title}>{song.title}</h2>
+      {meta && <p title={meta}>{meta}</p>}
+      {line && <CueRoll song={song} line={line} next={next}/>}
+    </div>
+    <div className="mix-transport"><Transport song={song} refresh={refresh}/></div>
+    {!!song.durationMs && <div className="mix-elapsed">
+      <time>{clock(song.positionMs || 0)}</time><progress aria-label="播放进度" value={song.positionMs || 0} max={song.durationMs}/><time>{clock(song.durationMs)}</time>
+    </div>}
+    <LyricsTools song={song} refresh={refresh}/>
+  </div>;
+}
+
 export function ComputerOutput({ visible }: { visible: boolean }) {
   const { output, active, unavailable, failure, refresh } = useOutput(visible);
   const state = failure ? undefined : output;
@@ -213,18 +320,16 @@ export function ComputerOutput({ visible }: { visible: boolean }) {
   const tag = localControl ? [local.artist, player.source] : [track?.artist, track?.source];
   const byline = tag.filter(Boolean).join(' · ') || (state?.sound ? '系统音频输出' : '播放音乐或视频，查看左右声道的频谱。');
   return <section className="mix-output" aria-label="电脑声音">
+    {track && <NowPlaying key={track.key} song={track} refresh={refresh}/>}
     <header><AudioLines size={18}/><h2>双声道频谱</h2>
       <span data-live={signal !== 'idle'} role="status">{status}</span>
     </header>
     <Spectrum signal={signal}/>
-    <div className="mix-source">
+    {!track && <div className="mix-source">
       <span className="mix-source-icon"><MonitorSpeaker size={23} strokeWidth={1.6}/></span>
       <div className="mix-info"><b title={title}>{title}</b><small title={byline}>{byline}</small></div>
-      {!!track?.kbps && <span className="mu-kbps">{track.kbps} kbps</span>}
-      {!!track?.durationMs && <time>{clock(track.positionMs || 0)} / {clock(track.durationMs)}</time>}
-      {track && <Transport key={track.key} song={track} refresh={refresh}/>}
       {failure && <div role="alert">{failure}</div>}
-    </div>
+    </div>}
     {(hostPlatform === 'macOS' || hostPlatform === 'Linux') && (state?.captureBlocked || unavailable) &&
       <OutputAccess blocked={!!state?.captureBlocked} refresh={refresh}/>}
     {hostPlatform === 'macOS' && <MacPlayerAccess refresh={refresh}/>}

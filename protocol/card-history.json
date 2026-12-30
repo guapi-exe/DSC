@@ -2957,5 +2957,404 @@
         }
       ]
     }
+  },
+  {
+    "sha256": "2276f1cbf5b904314c7089b4f6daaed75d1bc9f43c915c2f2652398dc7a0b788",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "clock",
+      "name": "时钟",
+      "version": "2.2.3",
+      "description": "本机时间、倒计时、秒表与闹钟，可通过触摸和滚轮操作。",
+      "author": "DSC",
+      "category": "utility",
+      "icon": "Clock",
+      "accent": "#A4A4A7",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [
+        "clock",
+        "clock.control",
+        "storage.state"
+      ],
+      "settings": [
+        {
+          "key": "showSeconds",
+          "label": "显示秒",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "caption",
+          "label": "底部文字",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscEvery",
+          "label": "刷新间隔",
+          "type": "select",
+          "options": [
+            "auto",
+            "1",
+            "2",
+            "5",
+            "10",
+            "30",
+            "60",
+            "300"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscStart",
+          "label": "默认详情页",
+          "type": "select",
+          "options": [
+            "last",
+            "clock",
+            "timer",
+            "stopwatch",
+            "alarms"
+          ],
+          "default": "last"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "日期",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "时区",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "下一次闹钟",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "秒表",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField5",
+          "label": "闹钟重复周期",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "b8da6d55dd9ff9fc63fb5606572201f9dfb145032aa78f65f9644f55178c77ac",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "music",
+      "name": "音乐",
+      "version": "1.5.0",
+      "description": "跟随电脑声音显示双声道律动，控制播放、切换音箱、查看同步歌词，也能播放本机音乐。",
+      "author": "DSC",
+      "category": "audio",
+      "icon": "Music",
+      "accent": "#68BBA3",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "歌手",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "同步歌词",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "播放进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "音频码率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "790c15ab987851288c7d0796f5cc70e81505177457bc6d72af9642b89f669940",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "music",
+      "name": "音乐",
+      "version": "1.6.0",
+      "description": "跟随电脑播放器，查看歌曲、专辑封面、同步歌词和双声道律动，支持切歌、屏幕音箱与本机播放。",
+      "author": "DSC",
+      "category": "audio",
+      "icon": "Music",
+      "accent": "#68BBA3",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "歌手",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "同步歌词",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "播放进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "音频码率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
+  },
+  {
+    "sha256": "212376b7f32b2dc7bcdfb3124107a7a2b0ae8394dde30229eeeee537f233fef8",
+    "manifest": {
+      "schemaVersion": 1,
+      "id": "music",
+      "name": "音乐",
+      "version": "1.6.1",
+      "description": "跟随电脑播放器，查看歌曲、专辑封面、同步歌词和双声道律动，支持切歌、屏幕音箱与本机播放。",
+      "author": "DSC",
+      "category": "audio",
+      "icon": "Music",
+      "accent": "#68BBA3",
+      "entry": "card.lua",
+      "refreshMs": 1000,
+      "surfaces": [
+        "preview",
+        "detail"
+      ],
+      "permissions": [],
+      "settings": [
+        {
+          "key": "dscDensity",
+          "label": "信息密度",
+          "type": "select",
+          "options": [
+            "compact",
+            "standard",
+            "detailed"
+          ],
+          "default": "detailed"
+        },
+        {
+          "key": "dscAccent",
+          "label": "强调色",
+          "type": "select",
+          "options": [
+            "auto",
+            "blue",
+            "teal",
+            "purple",
+            "amber",
+            "rose",
+            "slate"
+          ],
+          "default": "auto"
+        },
+        {
+          "key": "dscField1",
+          "label": "歌手",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField2",
+          "label": "同步歌词",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField3",
+          "label": "播放进度",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscField4",
+          "label": "音频码率",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "dscBackground",
+          "label": "卡片背景",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "dscShade",
+          "label": "背景遮罩",
+          "type": "number",
+          "min": 30,
+          "max": 90,
+          "default": 64
+        }
+      ]
+    }
   }
 ]
