@@ -5,6 +5,7 @@ mod hermes;
 mod parser;
 pub mod quotas;
 mod scan;
+pub(crate) mod tasks;
 mod types;
 use crate::model::{
     UsageActivityYear, UsageDay, UsageHistory, UsageModel, UsageRate, UsageSeries, UsageSplit,

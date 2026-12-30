@@ -16,6 +16,7 @@ use std::{
 };
 use tauri::State;
 mod relay;
+mod task_link;
 pub(crate) use relay::Relay;
 pub(crate) mod access;
 #[derive(Default, Copy, Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -26,12 +27,15 @@ struct Options {
     helper: bool,
     downloads: bool,
     ai: bool,
+    hide_task_titles: bool,
     printing: bool,
 }
+pub(crate) fn task_titles(b:&Backend,id:&str)->Result<bool>{Ok(!prefs(b,id)?.hide_task_titles)}
 fn prefs(b: &Backend, id: &str) -> Result<Options> {
     let v = sync::load(&sync::file(b, id, "desk-hub")?)?;
     if v.is_null() {
-        return Ok(Options::default());
+        let ai=b.lock()?.persisted.state.device.capabilities.iter().any(|c|c=="agent.tasks.v1");
+        return Ok(Options{ai,..Options::default()});
     }
     serde_json::from_value(v).map_err(|_| "无法读取这台设备的联动设置".into())
 }

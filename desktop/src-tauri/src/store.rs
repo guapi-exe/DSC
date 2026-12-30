@@ -15,6 +15,7 @@ pub const BUILTINS: &[&str] = &[
     "smart-home",
     "smart-slot",
     "ai-usage",
+    "ai-tasks",
     "system",
     "pc-monitor",
     "music",

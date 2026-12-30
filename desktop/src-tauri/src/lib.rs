@@ -456,6 +456,9 @@ fn preview_with_settings(backend: &Backend,id: &str,width: u32,height: u32,sourc
     if card.builtin && id=="music" && source.is_none() && !state.demo_mode {
         if let Some(info)=music::preview(){context["music"]=info;}
     }
+    if card.builtin && id=="ai-tasks" && source.is_none() && !state.demo_mode {
+        if let Some(snapshot)=usage_native::tasks::preview(&state.device.id){context["agentTasks"]=snapshot;}
+    }
     if card.builtin && id=="pc-monitor" && source.is_none() && !state.demo_mode {
         context["computer"]=computer::snapshot(3);
         context["computerLocal"]=json!(true);
@@ -1054,6 +1057,21 @@ async fn read_ccswitch_usage(backend: State<'_, Backend>) -> Result<Value> {
             .await
             .map_err(|_| "兼容用量读取任务失败".to_string())??;
     Ok(json!({"usage":usage,"conversations":conversations}))
+}
+// Local inspection also works before pairing. Reuse the paired scan when fresh;
+// otherwise a separate read-only tracker is active only while the tab is open.
+#[tauri::command]
+async fn agent_tasks(backend: State<'_, Backend>, settings: State<'_, app_settings::SettingsManager>) -> Result<Value> {
+    use usage_native::tasks;
+    let (id,demo)={let lock=backend.lock()?;let state=&lock.persisted.state;(state.device.id.clone(),state.demo_mode)};
+    if demo {return Ok(serde_json::json!({"status":"demo","items":[],"sources":[]}));}
+    if let Some(snapshot)=tasks::preview(&id).filter(|v|v["age"].as_u64().is_some_and(|s|s<6)) {return Ok(snapshot);}
+    let titles=id.is_empty()||device_hub::task_titles(&backend,&id)?;
+    let dir=settings.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        static TRACK:std::sync::OnceLock<Mutex<tasks::Tracker>>=std::sync::OnceLock::new();
+        TRACK.get_or_init(Default::default).lock().map(|mut t| t.poll(&dir,titles,false).board).map_err(|_|"任务检测暂不可用".to_owned())
+    }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 async fn get_usage_workspace(
@@ -1832,6 +1850,7 @@ pub fn run() {
             export_dashboard_json,
             read_ccswitch_usage,
             get_usage_workspace,
+            agent_tasks,
             save_usage_config,
             refresh_native_usage,
             visible_usage_rate,

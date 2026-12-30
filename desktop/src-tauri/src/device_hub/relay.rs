@@ -3,7 +3,6 @@ use crate::{network, streaming::StreamingTarget};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
-    io::{Read, Seek, SeekFrom},
     time::{Duration, Instant},
 };
 use tauri::Manager;
@@ -22,9 +21,10 @@ pub(crate) struct Relay {
     last: Option<Instant>,
     epoch: u64,
     last_notice: Option<Instant>,
+    tasks: super::task_link::Link,
 }
 type Notice = (&'static str, String);
-async fn deliver(t: &StreamingTarget, mut v: Value) -> bool {
+pub(super) async fn deliver(t: &StreamingTarget, mut v: Value) -> bool {
     let Ok(base) = network::device_url(&t.address) else {
         return false;
     };
@@ -147,13 +147,16 @@ impl Relay {
             self.worker = None;
             self.events.clear();
             self.watch = Default::default();
+            self.tasks = Default::default();
             self.last = None;
         }
         if let Some(message) = message {
             self.events.push_back(message);
             self.events.truncate(8);
         }
-        let watch_enabled = prefs.ai || (cfg!(windows) && prefs.computer) || prefs.printing || prefs.downloads;
+        let available=self.last_notice.is_none_or(|t|t.elapsed()>=Duration::from_millis(850));
+        if self.tasks.tick(b,t,status,prefs,available).await { self.last_notice=Some(Instant::now()); }
+        let watch_enabled = (cfg!(windows) && prefs.computer) || prefs.printing || prefs.downloads;
         if !watch_enabled && self.events.is_empty() {
             return None;
         }
@@ -208,7 +211,6 @@ struct Watch {
     downloads: HashMap<PathBuf, (u64, bool)>,
     #[cfg(windows)]
     toasts: HashSet<(i64, u32)>,
-    tasks: HashSet<String>,
     initialized: bool,
     after: i64,
 }
@@ -236,9 +238,6 @@ impl Watch {
                     events.push(("下载完成", "下载文件夹有新文件".into()))
                 }
             }
-        }
-        if prefs.ai && self.completed(now) {
-            events.push(("AI 任务完成", "Codex 已完成本次任务".into()))
         }
         #[cfg(windows)]
         if prefs.computer {
@@ -300,79 +299,7 @@ impl Watch {
         self.downloads = next;
         done
     }
-    fn completed(&mut self, now: chrono::DateTime<chrono::Utc>) -> bool {
-        let Some(root) = std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))
-        else {
-            return false;
-        };
-        let mut found = false;
-        for date in [now, now - chrono::Duration::days(1)] {
-            let path = root
-                .join("sessions")
-                .join(date.format("%Y/%m/%d").to_string());
-            let Ok(entries) = fs::read_dir(path) else {
-                continue;
-            };
-            for entry in entries.flatten().take(512) {
-                let file = entry.path();
-                if file.extension().is_none_or(|s| s != "jsonl") {
-                    continue;
-                }
-                let Ok(m) = entry.metadata() else { continue };
-                if !m.is_file()
-                    || m.is_symlink()
-                    || m.modified()
-                        .ok()
-                        .and_then(|t| t.elapsed().ok())
-                        .is_none_or(|d| d.as_secs() > 45)
-                {
-                    continue;
-                }
-                let Ok(mut f) = fs::File::open(file) else {
-                    continue;
-                };
-                if f.seek(SeekFrom::Start(m.len().saturating_sub(65536)))
-                    .is_err()
-                {
-                    continue;
-                }
-                let mut buf = Vec::new();
-                if f.take(65536).read_to_end(&mut buf).is_err() {
-                    continue;
-                }
-                for row in buf.split(|x| *x == b'\n') {
-                    if !String::from_utf8_lossy(row).contains("task_complete") {
-                        continue;
-                    }
-                    let Ok(v) = serde_json::from_slice::<Value>(row) else {
-                        continue;
-                    };
-                    if v["type"] != "event_msg" || v["payload"]["type"] != "task_complete" {
-                        continue;
-                    }
-                    let Some(ts) = v["timestamp"]
-                        .as_str()
-                        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                    else {
-                        continue;
-                    };
-                    if self.initialized
-                        && ts.timestamp_millis() >= self.after - 1500
-                        && ts.timestamp_millis() <= now.timestamp_millis()
-                        && self.tasks.insert(ts.to_rfc3339())
-                    {
-                        found = true
-                    }
-                }
-            }
-        }
-        if self.tasks.len() > 256 {
-            self.tasks.clear()
-        }
-        found
-    }
+
 }
 
 #[cfg(test)]

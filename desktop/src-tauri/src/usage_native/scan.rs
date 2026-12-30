@@ -126,7 +126,7 @@ fn eligible(path: &Path, kind: &SourceKind) -> bool {
         SourceKind::Cline | SourceKind::Roo => name == "ui_messages.json",
     }
 }
-fn discover(root: &Path, kind: &SourceKind, budget: &mut Budget) -> Result<Vec<PathBuf>, String> {
+pub(super) fn discover(root: &Path, kind: &SourceKind, budget: &mut Budget) -> Result<Vec<PathBuf>, String> {
     let meta = fs::symlink_metadata(root).map_err(|_| "来源路径不存在或不可读".to_string())?;
     if reparse(&meta) {
         return Err("不跟随符号链接或重解析点".into());

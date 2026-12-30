@@ -18,7 +18,7 @@ export function SettingsFinder({select,weather,canExtend}:{canExtend:boolean;sel
     [display,'屏保与唤醒','时段 休眠 息屏 时钟'],[display,'刷新帧率上限','流畅 FPS'],
     [cards,'显示布局','多卡 单卡'],[cards,'当前卡片','首页 默认'],[cards,'自动轮播'],[cards,'轮播间隔'],[cards,'显示状态栏'],
     [input,'反转滚轮方向','旋钮'],[input,'设备时区','城市 时间'],[input,'勿扰模式','静音 通知'],[input,'演示模式'],
-    [scene,'快速场景','工作 夜间 打印监控 离开'],[scene,'打印完成','通知'],[scene,'AI 任务完成','通知 Codex'],[scene,'下载完成','通知'],[scene,'屏幕快捷手势','三指 控制中心'],
+    [scene,'快速场景','工作 夜间 打印监控 离开'],[scene,'打印完成','通知'],[scene,'AI 任务提醒','完成 通知 等待输入 授权 Codex Claude OpenCode'],[scene,'隐藏任务标题','隐私 AI 任务'],[scene,'下载完成','通知'],[scene,'屏幕快捷手势','三指 控制中心'],
     [system,'配置备份与恢复','还原 快照 导出'],[system,'固件管理','升级 更新 回退'],[system,'问题反馈','诊断包 导出'],
     [system,'屏幕存储','缓存 清理 空间 容量'],[system,'设备信息与能力','地址 IP ID 版本 平台 '+hostPlatform],
   ];

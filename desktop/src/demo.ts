@@ -59,6 +59,7 @@ const definitions: Array<[string, string, CardManifest['category'], string, stri
   ['ai-usage', 'AI 用量', 'ai', 'chart-no-axes-combined', '#b59cff', 'Token、请求与费用，一目了然。', ['ai.usage']],
   ['system', '设备状态', 'utility', 'cpu', '#93b5dc', '关注 T113 的温度、内存与运行状态。', ['system.info']],
   ['music', '音乐', 'audio', 'music', '#68BBA3', '播放 TF 卡或控制电脑音乐，显示同步歌词。', []],
+  ['ai-tasks', 'AI 任务', 'ai', 'list-checks', '#87B2E6', '查看正在运行的任务、等待输入和最近完成。', ['storage.state']],
   ['pc-monitor', '电脑性能', 'utility', 'monitor', '#93b5dc', '同屏查看处理器、显卡、温度、风扇、存储和网速。', ['system.info','storage.state']],
   ['weather', '天气', 'utility', 'CloudSun', '#EDAB52', '查看逐小时天气趋势和月历。', ['storage.state']],
   ['printers', '3D 打印机', 'utility', 'Printer', '#8EC5A7', '查看打印机画面、耗材与任务进度。', ['printer.local','storage.state']],
@@ -168,6 +169,7 @@ export function demoScene(card: InstalledCard, width: number, height: number, se
       'smart-slot': ['暂无活动', '有正在进行的任务时将在这里显示'],
       weather: ['尚未选择城市', '连接设备后选择城市'],
       printers: ['尚未连接打印机', '在打印机页面添加设备'],
+      'ai-tasks': ['等待电脑连接', '连接后显示本机 Agent 任务'],
       'pc-monitor': ['等待电脑连接', '连接后显示电脑负载和网速'],
       system: ['等待设备连接', '连接后查看屏幕运行状态'],
     };

@@ -1,4 +1,5 @@
 import { RollingValue } from '../RollingValue';
+import AgentTasks from './AgentTasks';
 import ToolBrand from '../ToolBrand';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Clock3, RefreshCw, Send } from 'lucide-react';
@@ -14,7 +15,7 @@ import {
 import type { UsageSummary } from '../types';
 import '../usage-page.css';
 
-const tabNames = { overview: '概览', trends: '趋势', sources: '额度' } as const;
+const tabNames = { overview: '概览', tasks: '任务', trends: '趋势', sources: '额度' } as const;
 const rangeNames = { today: '今日', '7d': '7 天', '30d': '30 天', '90d': '90 天', '1y': '1 年', '365d': '1 年' } as const;
 type Tab = keyof typeof tabNames;
 
@@ -415,12 +416,13 @@ export default function UsagePage() {
   };
   const hitDenominator = view.split ? view.split.inputTokens + view.split.cacheReadTokens + view.split.cacheWriteTokens : 0;
   return <div className="usage-page">
-    <PageActions><button className="button" disabled={busy} onClick={() => void refresh()}><RefreshCw size={15} className={busy ? 'spin' : ''}/>刷新用量</button>
-      <button className="button" disabled={busy || !app.device.connected} onClick={() => void sync()}><Send size={15}/>同步到屏幕</button></PageActions>
+    {tab !== 'tasks' && <PageActions><button className="button" disabled={busy} onClick={() => void refresh()}><RefreshCw size={15} className={busy ? 'spin' : ''}/>刷新用量</button>
+      <button className="button" disabled={busy || !app.device.connected} onClick={() => void sync()}><Send size={15}/>同步到屏幕</button></PageActions>}
     <div className="usage-toolbar"><div className="usage-view-tabs" role="tablist" aria-label="用量页面">
       {(Object.keys(tabNames) as Tab[]).map(id => <button key={id} id={'usage-tab-' + id} role="tab" aria-selected={id === tab} aria-controls="usage-tabpanel" onClick={() => setTab(id)}>{tabNames[id]}</button>)}
-    </div>{tab === 'trends' ? <RangeButtons options={['7d', '30d', '90d', '1y']} value={range} onChange={setRange} title="趋势范围"/> :
+    </div>{tab === 'tasks' ? null : tab === 'trends' ? <RangeButtons options={['7d', '30d', '90d', '1y']} value={range} onChange={setRange} title="趋势范围"/> :
       <RangeButtons options={['today', '7d', '30d', '90d', '365d']} value={period} onChange={setPeriod} title="统计范围"/>}</div>
+    {tab === 'tasks' ? <div className="usage-content" role="tabpanel" id="usage-tabpanel" aria-labelledby="usage-tab-tasks"><AgentTasks demo={app.demoMode}/></div> : <>
     <div className="usage-scope"><span>{app.demoMode ? '示例数据' : u.freshness === 'cached' ? '上次同步记录' : '本机日志统计'}{tab !== 'trends' && ' · ' + view.from + ' 至 ' + view.to}</span><span><Clock3 size={13}/>{formatDate(u.collectedAt)}</span></div>
     {u.coverage === 'partial' && <div className="usage-coverage-note" role="status"><strong>统计未完整</strong><span>{(u.collectionWarnings || []).join('；') || '历史记录尚未完整读取，正在后台补齐。'}</span></div>}
     <div className="usage-content" role="tabpanel" id="usage-tabpanel" aria-labelledby={'usage-tab-' + tab} key={tab}>
@@ -441,5 +443,6 @@ export default function UsagePage() {
     </div>
     {settingsOpen && <QuotaSettings onClose={() => setSettingsOpen(false)} onChange={items => setEdited({base:u.quotas, quotas:items})}/>}
     <div className="usage-bottom"><span>总量 = 未缓存输入 + 输出 + 缓存读取 + 缓存写入</span><button className="text-button" onClick={() => navigate('dashboard')}>打开自定义分析看板<ArrowUpRight size={14}/></button></div>
+    </>}
   </div>;
 }

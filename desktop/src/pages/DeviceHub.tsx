@@ -10,14 +10,14 @@ import {Printer3D} from '../Printer3D';
 import {NoticeHelper} from './NoticeHelper';
 import './DeviceHub.css';
 
-type Options={smart:boolean;computer:boolean;helper:boolean;printing:boolean;downloads:boolean;ai:boolean};
+type Options={smart:boolean;computer:boolean;helper:boolean;printing:boolean;downloads:boolean;ai:boolean;hideTaskTitles:boolean};
 type Hub={online:boolean;supported:boolean;undo:boolean;sceneUndo:boolean;systemAccess:boolean;options:Options};
 type Space={apps:number;games:number;covers:number;cache:number;reclaimable:number;external:number;saves:number;total:number;free:number;cleared:number;partial:boolean;failed:number};
 type Preview={sha256:string;created:string;cards:number;missing:number;printers:number;layout:string;brightness:number;theme:string;background?:boolean};
 const scenes=[['work','工作','多卡 · 75%',BriefcaseBusiness],['night','夜间','时钟 · 10%',Moon],['print','打印监控','打印机 · 70%',Printer3D],['away','离开电脑','时钟 · 25%',DoorOpen]] as const;
 const notifyPlatform=hostPlatform==='Linux' || hostPlatform==='Windows' ? hostPlatform : undefined;
 const systemNote=hostPlatform==='Linux'?'接收本次桌面会话的标准通知。只提取应用名称和更新编号，不记录标题和正文。':'仅提示来源应用。需要支持通知访问的安装版和系统授权。';
-const hooks=[['printing','打印完成','电脑管理的局域网打印机。屏端已配对的打印机独立提醒。'],['ai','AI 任务完成','检测本机 Codex 会话中的任务完成事件。'],['downloads','下载完成','下载目录出现新文件并停止增长后提醒。']] as const;
+const hooks=[['printing','打印完成','电脑管理的局域网打印机。屏端已配对的打印机独立提醒。'],['downloads','下载完成','下载目录出现新文件并停止增长后提醒。']] as const;
 const fmt=(n:number)=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KiB`:n<1073741824?`${(n/1048576).toFixed(1)} MiB`:`${(n/1073741824).toFixed(1)} GiB`;
 function Row({title,desc,children}:{title:string;desc?:string;children:ReactNode}){
   return <div className="desk-setting-row"><div><strong>{title}</strong>{desc&&<p>{desc}</p>}</div><div className="hub-actions">{children}</div></div>;
@@ -86,6 +86,8 @@ export default function DeviceHub({maintenance=false}:{maintenance?:boolean}){
     <section className="desk-settings-sheet" aria-label="电脑联动">
       {(canEnableSmart||hub?.options.smart)&&<Row title="登录电脑后自动进入副屏" desc="DSC 启动后连接这台屏幕。休眠断开后回到卡片，若未操作屏幕，支持的固件可在 12 小时内恢复副屏。">{toggle('smart','登录电脑后自动进入副屏')}</Row>}
       {notifyPlatform&&<Row title={`${notifyPlatform} 通知`} desc={hub?.options.computer&&!hub.systemAccess?'暂未连上通知服务，可重新开启或改用脚本提醒。':systemNote}>{toggle('computer',`${notifyPlatform} 通知`)}</Row>}
+      <Row title="AI 任务提醒" desc="等待回答、请求授权、完成或失败时，在屏幕弹出提醒并播放对应音效。">{toggle('ai','AI 任务提醒')}</Row>
+      <Row title="隐藏任务标题" desc="在任务卡和提醒中用编号代替标题。数据来源跟随「AI 用量」设置。">{toggle('hideTaskTitles','隐藏任务标题')}</Row>
       {hooks.map(([id,name,note])=><Row key={id} title={name} desc={note}>{toggle(id,name)}</Row>)}
       <Row title="脚本提醒" desc={hostPlatform==='macOS'?'用「快捷指令」或脚本发送指定的短消息，不读取其他应用的通知。':'用本机脚本发送指定的短消息，适合任务完成提醒。'}>{toggle('helper','脚本提醒')}</Row>
       {hub?.options.helper&&<NoticeHelper key={deviceId} deviceId={deviceId} name={app.device.name}/>}
