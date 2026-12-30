@@ -41,12 +41,12 @@ internal fun CastVideoPlan.budget(canvas: VideoCanvas, fps: Int, hevc: Boolean):
         (start * 1.36).roundToInt().coerceAtMost(24_000_000))
 }
 
-internal enum class RateStep { HOLD, CUT, RAISE, LOWER_SIZE, TEST_SIZE }
+internal enum class RateStep { HOLD, CUT, RAISE, LOWER_SIZE, TEST_SIZE, TEST_FPS }
 
 /** Feedback time includes the local queue, TCP write, board decode and display.
- * Isolated spikes should not resize a display. A quiet screen sends repeats and
- * heartbeats; they are not evidence that a bigger moving picture will fit. */
-internal class CastRate(start: Long, private val fps: Int) {
+ * Probe a sharper still portrait only on sustained low-delay video ACKs. Idle
+ * heartbeats have no payload and cannot justify a higher bitrate or frame rate. */
+internal class CastRate(start: Long, private val fps: Int, private val portraitDetail: Boolean = false) {
     // Use only bytes completed between two ACKs. A lone key frame,
     // sparse text updates and local queue overflow cannot measure a link.
     var cutCeiling: Int = Int.MAX_VALUE
@@ -62,12 +62,20 @@ internal class CastRate(start: Long, private val fps: Int) {
     private var stalled = 0
     private var bad = 0
     private var clean = 0
+    private var quiet = 0
+    private var lightAcks = 0
+    private var heavyAcks = 0
     private var raised = start
     private val slowMs = if (fps > 30) 96 else 150
 
-    fun report(now: Long, elapsed: Long, overflow: Boolean, canGrow: Boolean, bytes: Int = 0): RateStep {
+    fun report(now: Long, elapsed: Long, overflow: Boolean, canGrow: Boolean, bytes: Int = 0, canRaiseFps: Boolean = false): RateStep {
         if (overflow) pressure++ else {
             if (bytes > 0) {
+                // A full refresh on a static page can be 200 KiB, while
+                // subsequent repeats take only a fraction of its airtime.
+                if (bytes >= 96 * 1024) {
+                    if (elapsed in 0..125) heavyAcks++
+                } else if (elapsed in 0..75) lightAcks++
                 if (lastAck == 0L || now - lastAck > 320L) {
                     firstAck = now
                     delivered = 0L
@@ -89,6 +97,13 @@ internal class CastRate(start: Long, private val fps: Int) {
         if (span < (if (saturated) 450 else 900)) return RateStep.HOLD
         val congested = pressure > 0 || (slow >= 3 && slow * 3 >= samples)
         val healthy = span <= 1800 && samples * 1000L >= 12 * span && slow == 0
+        // MediaProjection repeats an unchanged screen about twice a second.
+        // Never infer spare bandwidth from sparse feedback. A string of timely
+        // repeats only permits trying the next size at the existing bitrate.
+        val reading = portraitDetail && !healthy && span <= 1600 && !congested &&
+            samples >= 2 && lightAcks > 0 && lightAcks + heavyAcks == samples
+        lightAcks = 0; heavyAcks = 0
+        quiet = if (reading) quiet + 1 else 0
         val ackSpan = lastAck - firstAck
         cutCeiling = if (congested && intervals >= 5 && ackSpan >= 250L &&
             slow * 2 >= samples && delivered >= intervals * 6000L &&
@@ -105,9 +120,75 @@ internal class CastRate(start: Long, private val fps: Int) {
             return RateStep.CUT
         }
         bad = 0
-        if (!healthy) { clean = 0; return RateStep.HOLD }
+        if (!healthy) {
+            clean = 0
+            if (quiet >= 6 && canGrow) { quiet = 0; return RateStep.TEST_SIZE }
+            return RateStep.HOLD
+        }
         if (++clean >= 14 && canGrow) { clean = 0; return RateStep.TEST_SIZE }
+        if (clean >= 24 && canRaiseFps) { clean = 0; return RateStep.TEST_FPS }
         if (now - raised >= 2800) { raised = now; return RateStep.RAISE }
         return RateStep.HOLD
+    }
+}
+
+/** Keep receiver rejections separate from recoverable network pressure. */
+internal class CastLadder(private val plan: CastVideoPlan) {
+    private var hardLimit = 2048
+    private var linkLimit = 2048
+    private var probeAfter = 0L
+    private var lastProbe: Long? = null
+    private var highFpsEdge = 0
+    private var acceptedEdge = 2048
+    val ceiling get() = minOf(hardLimit, linkLimit)
+    val fpsLimit get() = if (highFpsEdge == 0) 60 else 30
+
+    fun sourceChanged() {
+        highFpsEdge = 0
+        acceptedEdge = 2048
+        lastProbe = null
+    }
+
+    fun configured(canvas: VideoCanvas, requested: Int, fullEdge: Int) {
+        // The codec may have skipped an unsupported rung. Do not keep
+        // destroying the surface to probe that same impossible geometry.
+        acceptedEdge = minOf(acceptedEdge, fullEdge, if (canvas.edge < requested) canvas.edge else 2048)
+    }
+
+    fun canGrow(now: Long) = linkLimit < minOf(hardLimit, acceptedEdge) && now >= probeAfter
+    fun canRaiseFps(canvas: VideoCanvas, now: Long) = highFpsEdge == canvas.edge &&
+        !canGrow(now) && now >= probeAfter
+
+    fun change(canvas: VideoCanvas, fps: Int, width: Int, height: Int, now: Long,
+               step: RateStep, hard: Boolean = false, sizeOnly: Boolean = false): Boolean {
+        val edge = canvas.edge
+        val retry = lastProbe?.let { now - it < 15_000 } == true
+        when (step) {
+            RateStep.TEST_FPS -> {
+                if (!canRaiseFps(canvas, now)) return false
+                highFpsEdge = 0
+                lastProbe = now
+            }
+            RateStep.TEST_SIZE -> {
+                if (!canGrow(now)) return false
+                val choices = plan.canvases(width, height, minOf(hardLimit, acceptedEdge))
+                linkLimit = choices.lastOrNull { it.edge > edge }?.edge ?: return false
+                lastProbe = now
+            }
+            RateStep.LOWER_SIZE -> {
+                if (!hard && !sizeOnly && fps > 30 && plan.preserveDetail(canvas)) {
+                    // For vertical text, halve the cadence once before dropping rows.
+                    highFpsEdge = edge
+                } else {
+                    val choices = plan.canvases(width, height, hardLimit)
+                    val target = choices.firstOrNull { it.edge < edge } ?: return false
+                    if (hard) hardLimit = target.edge
+                    linkLimit = target.edge
+                }
+            }
+            else -> return false
+        }
+        probeAfter = now + (if (step == RateStep.LOWER_SIZE && retry) 30_000 else 8_000)
+        return true
     }
 }

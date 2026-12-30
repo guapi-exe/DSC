@@ -26,6 +26,12 @@ class Endpoint extends DscApi {
   bool offline = false;
   Completer<Json>? pending;
   final calls = <String>[];
+  Json? nativeStart;
+  @override
+  Future<void> cancelCast(String session) async {
+    calls.add('cancelCast');
+  }
+
   @override
   Future<Screen> verifyRoute(Screen saved) async {
     if (offline) throw const DscError.transport('网络连接已断开');
@@ -46,6 +52,14 @@ class Endpoint extends DscApi {
         };
       }
       return tv;
+    }
+    if (path == 'cast/start') {
+      return {
+        ...state,
+        'videoMaxLongEdge': 1920,
+        'deviceId': target.id,
+        'session': '0' * 64,
+      };
     }
     if (path == 'cast') return pending?.future ?? Future.value(state);
     throw StateError('unexpected $path');
@@ -74,6 +88,10 @@ void main() {
           'enabled': true,
           'activeHost': d.activeHost,
         };
+      }
+      if (c.method == 'start') {
+        d.nativeStart = Map<String, dynamic>.from(c.arguments as Map);
+        return false;
       }
       d.calls.add(c.method);
       return null;
@@ -186,6 +204,58 @@ void main() {
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
+  testWidgets(
+    'a phone inside a landscape cast can select detail without taking over playback',
+    (t) async {
+      final d = await page(t, 320, 1.55);
+      d.tv = {
+        'enabled': true,
+        'supported': true,
+        'miracast': true,
+        'miracastState': 'stream',
+        'playing': true,
+        'visible': true,
+        'videoWidth': 1920,
+        'videoHeight': 1080,
+        'miracastActiveWidth': 508,
+        'miracastActiveHeight': 1080,
+      };
+      await t.tap(find.text('系统投屏'));
+      await t.pumpAndSettle();
+      expect(find.text('508 × 1080'), findsOneWidget);
+      expect(find.text('1920 × 1080'), findsOneWidget);
+      final choose = find.text('切到 DSC 清晰模式');
+      await t.ensureVisible(choose);
+      await t.pumpAndSettle();
+      await t.tap(choose);
+      await t.pumpAndSettle();
+      expect(find.text(CastQuality.detail.note), findsOneWidget);
+      expect(d.calls.where((c) => c != 'tv' && c != 'cast'), isEmpty);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'share uses authenticated limits for both Android and ReplayKit',
+    (t) async {
+      final d = await page(t, 390, 1);
+      await t.ensureVisible(find.text('清晰'));
+      await t.tap(find.text('清晰'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('开始投屏'));
+      await t.pumpAndSettle();
+      expect(d.nativeStart?['videoMode'], 'detail');
+      expect(d.nativeStart?['videoMaxLongEdge'], 1920);
+      expect(d.nativeStart?['videoMaxPixels'], 3145728);
+      expect(d.nativeStart?['videoFastPixels'], 2097152);
+      expect(d.calls.where((c) => c == 'cancelCast').length, 1);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant(const {
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
   testWidgets('wait for P2P LISTEN before opening Android discovery', (
     t,
   ) async {

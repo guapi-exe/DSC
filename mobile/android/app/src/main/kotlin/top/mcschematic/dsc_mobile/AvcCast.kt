@@ -27,19 +27,14 @@ internal class AvcCast(
     private val plan: CastVideoPlan,
     private val changing: () -> Unit,
     private val fail: () -> Unit,
-    private val stats: (Int, Int) -> Unit
+    private val stats: (Int, Int, Map<String, Int>) -> Unit
 ) {
     private data class Packet(val generation: VideoGeneration, val bytes: ByteArray,
                               val key: Boolean, val queuedAt: Long = SystemClock.elapsedRealtime())
     @Volatile var generation: VideoGeneration? = null; private set
     private var captureWidth = 0
     private var captureHeight = 0
-    // A receiver/encoder rejection is a hard ceiling for this session. A slow
-    // link is temporary and can recover one tier at a time without new consent.
-    private var hardLimit = 2048
-    private var linkLimit = 2048
-    private val edgeLimit get() = minOf(hardLimit, linkLimit)
-    private var growAfter = 0L
+    private val ladder = CastLadder(plan)
     private var lastRecovery = -1000L
     private var rate = CastRate(0L, 30)
     private var configuredFps = 0
@@ -74,6 +69,12 @@ internal class AvcCast(
         }
         return data
     }
+    private fun publishStats() {
+        val canvas = generation?.canvas ?: return
+        stats(configuredFps, bitrate / 1000, mapOf(
+            "encodedWidth" to canvas.width, "encodedHeight" to canvas.height,
+            "captureWidth" to captureWidth, "captureHeight" to captureHeight))
+    }
     private fun adapt(slow: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (now - adjusted < (if (slow) 425 else 2500)) return
@@ -81,23 +82,24 @@ internal class AvcCast(
         if (next != bitrate) runCatching {
             codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next) })
             bitrate = next
-            stats(configuredFps, bitrate / 1000)
+            publishStats()
         }
         adjusted = now
     }
     private fun report(active: VideoGeneration, elapsed: Long, overflow: Boolean, bytes: Int = 0) {
         if (closed || generation !== active || pendingSwitch != null) return
         val now = SystemClock.elapsedRealtime()
-        val canGrow = plan.adaptive && linkLimit < hardLimit && now >= growAfter
-        when (rate.report(now, elapsed, overflow, canGrow, bytes)) {
+        val step = rate.report(now, elapsed, overflow, ladder.canGrow(now), bytes,
+            canRaiseFps = ladder.canRaiseFps(active.canvas, now))
+        when (step) {
             RateStep.HOLD -> Unit
             RateStep.CUT -> adapt(true)
             RateStep.RAISE -> adapt(false)
             RateStep.LOWER_SIZE -> {
                 adapt(true)
-                if (plan.adaptive) switchTier(active, hard = false, grow = false)
+                if (plan.adaptive) switchTier(active, step)
             }
-            RateStep.TEST_SIZE -> switchTier(active, hard = false, grow = true)
+            RateStep.TEST_SIZE, RateStep.TEST_FPS -> switchTier(active, step)
         }
     }
     private fun recover() {
@@ -138,7 +140,7 @@ internal class AvcCast(
                 val active = generation ?: return
                 if (frame.size > 524288) {
                     adapt(true)
-                    if (key && plan.adaptive && ++oversizedKeys >= 3) requestLower(active) else recover()
+                    if (key && plan.adaptive && ++oversizedKeys >= 3) requestLower(active, hard = false) else recover()
                     return
                 }
                 val packet = Packet(active, frame, key)
@@ -173,13 +175,15 @@ internal class AvcCast(
         )
         // Prefer a full-size AVC picture to a lower-resolution HEVC picture. After
         // HTTP Upgrade the codec stays fixed; only its SPS and picture size change.
-        for (canvas in plan.canvases(width, height, edgeLimit)) {
+        val options = plan.encoderCanvases(width, height, ladder.ceiling)
+        for (canvas in options) {
             val fpsOptions = plan.rates(canvas)
             val codecs = if (canvas.preferAvc) formats.asReversed() else formats
             for (fps in fpsOptions) for (mime in codecs) for (part in candidates) {
-                if (mime !in part.supportedTypes) continue
+                if (fps > ladder.fpsLimit || mime !in part.supportedTypes) continue
                 try {
                     val caps = part.getCapabilitiesForType(mime).videoCapabilities ?: continue
+                    if (canvas.width % caps.widthAlignment != 0 || canvas.height % caps.heightAlignment != 0) continue
                     if (!caps.areSizeAndRateSupported(canvas.width, canvas.height, fps.toDouble())) continue
                     hevc = mime == MediaFormat.MIMETYPE_VIDEO_HEVC
                     val target = plan.budget(canvas, fps, hevc)
@@ -207,8 +211,9 @@ internal class AvcCast(
                     generation = VideoGeneration(canvas)
                     adjusted = SystemClock.elapsedRealtime()
                     configuredFps = fps
-                    stats(fps, bitrate / 1000)
-                    rate = CastRate(adjusted, fps)
+                    publishStats()
+                    ladder.configured(canvas, options.first().edge, plan.canvases(width, height).first().edge)
+                    rate = CastRate(adjusted, fps, plan.preserveDetail(canvas))
                     return surface
                 } catch (_: Exception) { releaseEncoder() }
             }
@@ -221,32 +226,30 @@ internal class AvcCast(
         // Insets or per-window changes can report a new source with an identical
         // aligned canvas. Keep the running encoder and its frame sequence then.
         val active = generation?.canvas
-        if (active != null && plan.canvases(width, height, edgeLimit).firstOrNull() == active) {
+        if ((width < height) != (captureWidth < captureHeight)) ladder.sourceChanged()
+        if (active != null && plan.canvases(width, height, ladder.ceiling).firstOrNull() ==
+            plan.canvases(captureWidth, captureHeight, ladder.ceiling).firstOrNull()) {
             captureWidth = width; captureHeight = height
+            publishStats()
             return
         }
         replaceEncoder(width, height)
     }
-    private fun requestLower(active: VideoGeneration?) {
+    private fun requestLower(active: VideoGeneration?, hard: Boolean = true) {
         handler.post {
             if (closed || generation !== active) return@post
             if (!plan.adaptive || active == null) { fail(); return@post }
-            switchTier(active, hard = true, grow = false)
+            switchTier(active, RateStep.LOWER_SIZE, hard = hard, sizeOnly = true)
         }
     }
-    private fun switchTier(active: VideoGeneration, hard: Boolean, grow: Boolean) {
-        if (generation !== active || closed) return
-        val edge = active.canvas.edge
-        val choices = plan.canvases(captureWidth, captureHeight, hardLimit)
-        val target = if (grow) choices.lastOrNull { it.edge > edge } else choices.firstOrNull { it.edge < edge }
-        if (target == null) {
-            if (hard) fail()
+    private fun switchTier(active: VideoGeneration, step: RateStep, hard: Boolean = false,
+                           sizeOnly: Boolean = false) {
+        if (generation !== active || closed || pendingSwitch === active) return
+        if (!ladder.change(active.canvas, configuredFps, captureWidth, captureHeight,
+                SystemClock.elapsedRealtime(), step, hard, sizeOnly)) {
+            if (hard || sizeOnly) fail()
             return
         }
-        if (hard) hardLimit = target.edge
-        linkLimit = target.edge
-        growAfter = SystemClock.elapsedRealtime() + 8000
-        if (pendingSwitch === active) return
         pendingSwitch = active
         // Never stop or replace a codec from inside its own output callback.
         handler.post {

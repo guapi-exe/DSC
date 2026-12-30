@@ -33,9 +33,64 @@ String castVideoSummary(Map<String, dynamic> receiver) {
   return receiver['videoMaxLongEdge'] == null ? '$codec · 1280 × 960' : codec;
 }
 
+/// Actual video raster, receiver crop, and the phone's fitted content are
+/// distinct. Never substitute the panel resolution or the negotiated ceiling.
+class CastPicture {
+  const CastPicture(
+    this.width,
+    this.height,
+    this.contentWidth,
+    this.contentHeight,
+  );
+  final int width, height, contentWidth, contentHeight;
+
+  bool get padded => contentWidth < width || contentHeight < height;
+  bool get pillarboxedPhone =>
+      width > height &&
+      contentWidth < contentHeight &&
+      contentWidth * 2 < width &&
+      contentHeight * 5 >= height * 4;
+
+  static CastPicture? read(
+    Map<String, dynamic> receiver, {
+    required bool system,
+    Object? geometry,
+  }) {
+    final w = receiver['videoWidth'], h = receiver['videoHeight'];
+    if (w is! int || h is! int || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+      return null;
+    }
+    final aw = receiver[system ? 'miracastActiveWidth' : 'activeWidth'];
+    final ah = receiver[system ? 'miracastActiveHeight' : 'activeHeight'];
+    var x = w, y = h;
+    if (aw is int && ah is int && aw > 0 && ah > 0 && aw <= w && ah <= h) {
+      x = aw;
+      y = ah;
+    }
+    // Local geometry may already refer to the next encoder on a rotation.
+    if (!system &&
+        geometry is Map &&
+        geometry['encodedWidth'] == w &&
+        geometry['encodedHeight'] == h) {
+      final sw = geometry['captureWidth'], sh = geometry['captureHeight'];
+      if (sw is int &&
+          sh is int &&
+          sw > 0 &&
+          sh > 0 &&
+          sw <= 16384 &&
+          sh <= 16384) {
+        final scale = w * sh < h * sw ? w / sw : h / sh;
+        x = (sw * scale).round().clamp(1, x);
+        y = (sh * scale).round().clamp(1, y);
+      }
+    }
+    return CastPicture(w, h, x, y);
+  }
+}
+
 enum CastQuality {
-  auto('自动', '按网络和屏幕能力调节'),
-  detail('清晰', '优先保留文字和图片细节'),
+  auto('自动', '按手机比例直投，自动选择分辨率和帧率'),
+  detail('清晰', '按手机比例直投，优先保留文字细节，最高 30 帧/秒'),
   motion('流畅', '降低画面负担，优先提高帧率'),
   compatible('兼容', '旧设备或无法显示画面时使用');
 

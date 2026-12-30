@@ -64,6 +64,7 @@ class MainActivity : FlutterActivity() {
                     "touchReady" to CastService.touchReady,
                     "targetFps" to CastService.videoFps,
                     "targetKbps" to CastService.videoKbps,
+                    "videoGeometry" to CastService.videoGeometry,
                     "controlling" to CastService.controlling))
                 "accessibility" -> try {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

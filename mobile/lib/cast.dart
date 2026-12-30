@@ -26,7 +26,7 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
       foreground = true,
       old = false,
       showPicker = false;
-  bool stale = false, system = false;
+  bool stale = false, system = false, detailCapable = false;
   final watch = Stopwatch()..start();
   final meter = CastMeter();
   int? fps;
@@ -149,6 +149,10 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
           fps = meter.sample(next, watch.elapsedMilliseconds);
           stale = false;
           local = native;
+          detailCapable =
+              native['adaptiveVideo'] == true &&
+              (next['h264'] == true || next['h265'] == true) &&
+              castVideoLimits(next).isNotEmpty;
           if (state['available'] != true ||
               !canControl ||
               needsPairing ||
@@ -229,7 +233,9 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
                   'session': response['session'],
                   'h264': highPerformance && response['h264'] == true,
                   'h265': highPerformance && response['h265'] == true,
-                  if (highPerformance && android) ...{
+                  if (highPerformance &&
+                      (android ||
+                          defaultTargetPlatform == TargetPlatform.iOS)) ...{
                     ...castVideoLimits(response),
                     'videoMode': quality.name,
                   },
@@ -379,8 +385,8 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
     final ready = !stale && state['available'] == true;
     final canVideo = state['h265'] == true || state['h264'] == true;
     final adaptive =
-        android &&
-        local['adaptiveVideo'] == true &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            android && local['adaptiveVideo'] == true) &&
         castVideoLimits(state).isNotEmpty;
     final nativeActive =
         tv['miracastState'] == 'stream' &&
@@ -410,23 +416,36 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
                   ? '在桌面屏点「手机投屏」回到卡片主页'
                   : '请先返回桌面屏的卡片主页'
             : null);
-    final w = n['videoWidth'], h = n['videoHeight'];
-    final aw = n[system ? 'miracastActiveWidth' : 'activeWidth'];
-    final ah = n[system ? 'miracastActiveHeight' : 'activeHeight'];
-    final view = system ? null : switch (n['viewMode']) {
-      0 => '自动去黑边',
-      1 => '等比裁切',
-      2 => '拉伸铺满',
-      3 => '原始画面',
-      _ => null,
-    };
+    final view = system
+        ? null
+        : switch (n['viewMode']) {
+            0 => '自动去黑边',
+            1 => '等比裁切',
+            2 => '拉伸铺满',
+            3 => '原始画面',
+            _ => null,
+          };
     final sourceFps = system ? n['miracastDisplayFps'] : fps;
     final kbps = local['targetKbps'];
     final same = local['activeHost'] == g.screen.host;
+    final picture = fresh
+        ? CastPicture.read(
+            n,
+            system: system,
+            geometry: same ? local['videoGeometry'] : null,
+          )
+        : null;
+    final suggestPortrait =
+        system &&
+        picture?.pillarboxedPhone == true &&
+        detailCapable &&
+        android &&
+        !g.screen.direct;
     final metrics = <String, String>{
       if (fresh) ...{
-        if (w is int && h is int && w > 0 && h > 0 && w <= 4096 && h <= 4096)
-          '视频分辨率': '$w × $h',
+        if (picture != null && picture.padded)
+          '有效画面': '${picture.contentWidth} × ${picture.contentHeight}',
+        if (picture != null) '视频分辨率': '${picture.width} × ${picture.height}',
         if (sourceFps is int && sourceFps >= 0 && sourceFps <= 120)
           '实际显示': '$sourceFps FPS',
         if (!system) '视频编码': castVideoSummary(n).split(' · ').first,
@@ -436,10 +455,6 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
             n['miracastSelectedFps'] is int &&
             n['miracastSelectedFps'] > 0)
           '协商帧率': "${n['miracastSelectedFps']} FPS",
-        if (aw is int && ah is int && aw > 0 && ah > 0 &&
-            w is int && h is int && aw <= w && ah <= h &&
-            w <= 4096 && h <= 4096 && (aw < w || ah < h))
-          '有效画面': '$aw × $ah',
         '画面比例': ?view,
         if (system && n['miracastRepairs'] is int)
           '关键帧请求': "${n['miracastRepairs']} 次",
@@ -533,10 +548,9 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
           : ready
           ? '可以投屏'
           : '屏幕暂不可用',
-      note: messageText ??
-          (fresh && !remote && view != null
-              ? '按桌面屏滚轮可切换画面比例。'
-              : null),
+      note:
+          messageText ??
+          (fresh && !remote && view != null ? '按桌面屏滚轮可切换画面比例。' : null),
       metrics: metrics,
     );
     final extra = <Widget>[
@@ -544,18 +558,35 @@ class _CastState extends State<CastPage> with WidgetsBindingObserver {
         CastSection(
           children: [
             Text(
-              '使用手机自带的投屏',
+              suggestPortrait ? '竖屏画面被压缩' : '使用手机自带的投屏',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              nativeActive
+              suggestPortrait
+                  ? '手机把竖屏缩进了横向视频。先结束系统投屏，让桌面屏回到卡片主页，再用 DSC 按手机比例投屏。'
+                  : nativeActive
                   ? '按桌面屏滚轮可调整画面比例或结束投屏。'
                   : '选择桌面屏后，在屏幕上点「允许」。画质由手机和屏幕协商。',
               style: theme.textTheme.bodyMedium,
             ),
+            if (suggestPortrait) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: locked
+                    ? null
+                    : () {
+                        // Selecting a preset does not end a different phone's cast
+                        // or bypass MediaProjection consent on this phone.
+                        quality = CastQuality.detail;
+                        selectMode(false);
+                      },
+                icon: const Icon(Icons.stay_current_portrait_rounded),
+                label: const Text('切到 DSC 清晰模式'),
+              ),
+            ],
             if (!nativeActive) ...[
               const SizedBox(height: 8),
               const Text('系统列表没有设备时，可切回 DSC 投屏。'),

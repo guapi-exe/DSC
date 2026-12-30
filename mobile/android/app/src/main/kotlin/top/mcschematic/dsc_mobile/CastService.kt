@@ -29,6 +29,7 @@ class CastService : Service() {
         @Volatile var touchReady = false; private set
         @Volatile var videoFps = 0; private set
         @Volatile var videoKbps = 0; private set
+        @Volatile var videoGeometry: Map<String, Int>? = null; private set
     }
     private val main = Handler(Looper.getMainLooper())
     private var touch: TouchLink? = null
@@ -138,8 +139,8 @@ class CastService : Service() {
             queue.post {
                 if (alive) try {
                     val source = captureSize ?: (size.widthPixels to size.heightPixels)
-                    val video = if (hevc || avcAllowed) AvcCast(queue, plan, ::canvasChanging, ::finishCast) { hz, kbps ->
-                        if (alive) { videoFps = hz; videoKbps = kbps }
+                    val video = if (hevc || avcAllowed) AvcCast(queue, plan, ::canvasChanging, ::finishCast) { hz, kbps, geometry ->
+                        if (alive) { videoFps = hz; videoKbps = kbps; videoGeometry = geometry }
                     } else null
                     // Vendor codec enumeration itself can fail before prepare tries any encoder.
                     // A failed initial probe must still leave the consent available for JPEG.
@@ -308,7 +309,7 @@ class CastService : Service() {
     override fun onDestroy() {
         alive = false
         touch?.let { it.close(); TouchService.connected?.detach(it) }
-        videoFps = 0; videoKbps = 0
+        videoFps = 0; videoKbps = 0; videoGeometry = null
         touch = null; touchReady = false; controlling = false; activeHost = null; streaming = false
         projection?.unregisterCallback(callback)
         projection?.stop()

@@ -7,13 +7,38 @@ internal data class CastVideoPlan(
 ) {
     val adaptive get() = maxLongEdge > 0
 
+    private val pixelLimit: Int get() {
+        val cap = if (mode == CastMode.MOTION) fastPixels.takeIf { it > 0 }?.coerceAtMost(1_382_400) ?: 1280 * 960 else 2048 * 1536
+        return if (maxPixels == 0) cap else minOf(maxPixels, cap)
+    }
+
+    fun preserveDetail(canvas: VideoCanvas) =
+        adaptive && mode != CastMode.MOTION && canvas.height > canvas.width
+
+    // Advertised size/rate support can reject a 16-aligned width even though a
+    // 32/64-aligned surface fits the same portrait at the same scale. Try those
+    // before losing source rows. Keep the bitrate ladder in long-edge units.
+    fun encoderCanvases(width: Int, height: Int, ceiling: Int = 2048): List<VideoCanvas> {
+        val tiers = canvases(width, height, ceiling)
+        if (!adaptive || width >= height) return tiers
+        val result = mutableListOf<VideoCanvas>()
+        for (base in tiers) {
+            result.add(base)
+            for (alignment in intArrayOf(32, 64)) {
+                val padded = (base.width + alignment - 1) and -alignment
+                if (padded > result.last().width && padded <= minOf(1536, base.height) &&
+                    padded * base.height <= pixelLimit) result.add(VideoCanvas(padded, base.height))
+            }
+        }
+        return result
+    }
+
     fun canvases(width: Int, height: Int, ceiling: Int = 2048): List<VideoCanvas> {
         if (!adaptive) return listOf(VideoCanvas(1280, 960))
         if (width < 1 || height < 1) return emptyList()
         val long = maxOf(width, height).toLong()
         val short = minOf(width, height).toLong()
-        val cap = if (mode == CastMode.MOTION) fastPixels.takeIf { it > 0 }?.coerceAtMost(1_382_400) ?: 1280 * 960 else 2048 * 1536
-        val pixels = if (maxPixels == 0) cap else minOf(maxPixels, cap)
+        val pixels = pixelLimit
         // Round the short edge up so MediaProjection uses the entire long edge. Its
         // remaining padding (<16 px for normal aspect ratios) is excluded from touch.
         val modeLimit = if (mode == CastMode.MOTION && fastPixels == 0) 1280 else 2048

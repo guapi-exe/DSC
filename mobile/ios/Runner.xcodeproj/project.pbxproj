@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		D5C0CA570000000000000001 = {isa = PBXBuildFile; fileRef = D5C0CA570000000000000002; };
+		D5C0CA570000000000000021 = {isa = PBXBuildFile; fileRef = D5C0CA570000000000000022; };
 		D5C0CA570000000000000003 = {isa = PBXBuildFile; fileRef = D5C0CA570000000000000004; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
@@ -47,6 +48,7 @@
 
 /* Begin PBXFileReference section */
 		D5C0CA570000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Broadcast/SampleHandler.swift; sourceTree = SOURCE_ROOT; };
+		D5C0CA570000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Broadcast/CastVideoPlan.swift; sourceTree = SOURCE_ROOT; };
 		D5C0CA570000000000000004 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Broadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5C0CA570000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Broadcast/Info.plist; sourceTree = SOURCE_ROOT; };
 		D5C0CA570000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner/DSC.entitlements; sourceTree = SOURCE_ROOT; };
@@ -105,6 +107,7 @@
 			isa = PBXGroup;
 			children = (
 				D5C0CA570000000000000002,
+				D5C0CA570000000000000022,
 				D5C0CA570000000000000005,
 				D5C0CA570000000000000006,
 				9740EEB11CF90186004384FC /* Flutter */,
@@ -285,7 +288,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		D5C0CA570000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D5C0CA570000000000000001, ); runOnlyForDeploymentPostprocessing = 0; };
+		D5C0CA570000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D5C0CA570000000000000001, D5C0CA570000000000000021, ); runOnlyForDeploymentPostprocessing = 0; };
 		331C807D294A63A400263BE5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;

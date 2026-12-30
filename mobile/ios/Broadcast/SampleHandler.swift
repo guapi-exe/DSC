@@ -51,7 +51,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
             base = address; grant = key
             // Negotiate only after VideoToolbox has accepted a real encoder.
             for hevc in [true, false] where (obj[hevc ? "h265" : "h264"] as? Bool) == true {
-                avc = CastAVC(host:host,key:key,queue:work,hevc:hevc) { [weak self] in self?.end("视频已结束，请重试或选择兼容模式") }
+                avc = CastAVC(host:host,key:key,queue:work,hevc:hevc,plan:CastVideoPlan(obj)) { [weak self] in self?.end("视频已结束，请重试或选择兼容模式") }
                 if avc != nil { break }
             }
             let heartbeat = DispatchSource.makeTimerSource(queue:work)
@@ -133,6 +133,15 @@ private final class CastAVC {
     private let queue: DispatchQueue
     private let stream: NWConnection
     private let hevc: Bool
+    private let plan: CastVideoPlan
+    private var canvas = CastCanvas.legacy
+    private var inputSize: CastCanvas?
+    private var limitPixels = Int.max
+    private var resizeAt = 0.0
+    private var firstSequence = 1
+    private var fps = 60
+    private var maxRate = 6_500_000
+    private var largeFrames = 0
     private var upgrade: String { hevc ? "DSC-HEVC/1" : "DSC-AVC/1" }
     private let fail: () -> Void
     private var encoder: VTCompressionSession?
@@ -143,24 +152,13 @@ private final class CastAVC {
     private var tick: Double { ProcessInfo.processInfo.systemUptime }
     private var rate = 5200000, changedAt = 0.0
 
-    init?(host: String, key: String, queue: DispatchQueue, hevc: Bool, fail: @escaping () -> Void) {
-        self.queue = queue; self.fail = fail; self.hevc = hevc
+    init?(host: String, key: String, queue: DispatchQueue, hevc: Bool, plan: CastVideoPlan, fail: @escaping () -> Void) {
+        self.queue = queue; self.fail = fail; self.hevc = hevc; self.plan = plan
         let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
         stream = NWConnection(host: NWEndpoint.Host(host), port: 17832, using: NWParameters(tls:nil,tcp:tcp))
-        let attributes: [String:Any] = [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String:1280,kCVPixelBufferHeightKey as String:960,
-            kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]]
-        guard VTCompressionSessionCreate(allocator:nil,width:1280,height:960,codecType:hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
-              encoderSpecification:nil,imageBufferAttributes:attributes as CFDictionary,compressedDataAllocator:nil,
-              outputCallback:nil,refcon:nil,compressionSessionOut:&encoder) == noErr, let enc = encoder else {return nil}
-        let settings: [String:Any] = [kVTCompressionPropertyKey_RealTime as String:true,
-            kVTCompressionPropertyKey_ProfileLevel as String:hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel,
-            kVTCompressionPropertyKey_AllowFrameReordering as String:false,
-            kVTCompressionPropertyKey_ExpectedFrameRate as String:60,
-            kVTCompressionPropertyKey_AverageBitRate as String:rate,
-            kVTCompressionPropertyKey_MaxKeyFrameInterval as String:60]
-        guard VTSessionSetProperties(enc,propertyDictionary:settings as CFDictionary) == noErr,
-              VTCompressionSessionPrepareToEncodeFrames(enc) == noErr else { close();return nil }
+        // Probe hardware before committing to the socket codec. The first
+        // image selects the actual video size before sending any packets.
+        guard configure(.legacy) else { return nil }
         stream.stateUpdateHandler = { [weak self] state in
             guard let self = self, !self.closed else {return}
             switch state {
@@ -175,6 +173,74 @@ private final class CastAVC {
         }
         stream.start(queue:queue)
     }
+    private func configure(_ target: CastCanvas) -> Bool {
+        let targetFps = plan.fps(target)
+        let targetRate = plan.adaptive ? min(18_000_000, max(2_500_000,
+            target.pixels * (hevc ? 5 : 6) * (targetFps > 30 ? 3 : 2) / 2)) : 5_200_000
+        let attributes: [String:Any] = [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String:target.width,kCVPixelBufferHeightKey as String:target.height,
+            kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]]
+        var next: VTCompressionSession?
+        guard VTCompressionSessionCreate(allocator:nil,width:Int32(target.width),height:Int32(target.height),
+            codecType:hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
+            encoderSpecification:nil,imageBufferAttributes:attributes as CFDictionary,compressedDataAllocator:nil,
+            outputCallback:nil,refcon:nil,compressionSessionOut:&next) == noErr, let enc = next else {return false}
+        let settings: [String:Any] = [kVTCompressionPropertyKey_RealTime as String:true,
+            kVTCompressionPropertyKey_ProfileLevel as String:hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel,
+            kVTCompressionPropertyKey_AllowFrameReordering as String:false,
+            kVTCompressionPropertyKey_ExpectedFrameRate as String:targetFps,
+            kVTCompressionPropertyKey_AverageBitRate as String:targetRate,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval as String:targetFps]
+        guard VTSessionSetProperties(enc,propertyDictionary:settings as CFDictionary) == noErr,
+              VTCompressionSessionPrepareToEncodeFrames(enc) == noErr else {
+            VTCompressionSessionInvalidate(enc)
+            return false
+        }
+        encoder = enc
+        canvas = target
+        fps = targetFps
+        rate = targetRate
+        maxRate = plan.adaptive ? min(22_000_000, rate * 5 / 4) : 6_500_000
+        changedAt = tick
+        firstSequence = sent + 1
+        forceKey = true
+        largeFrames = 0
+        return true
+    }
+
+    // Stream ACK 3 means the decoder needs strictly fewer pixels. Do not
+    // reconfigure on a late ACK after the first IDR of the next generation.
+    private func lower() {
+        guard plan.adaptive, canvas.edge > 640 else { fail(); return }
+        limitPixels = min(limitPixels, canvas.pixels)
+        inputSize = nil
+    }
+
+    private func adapt(to image: CIImage, context: CIContext) -> Bool {
+        guard plan.adaptive else { return true }
+        let extent = image.extent
+        guard (1...16384).contains(extent.width), (1...16384).contains(extent.height) else { return false }
+        let source = CastCanvas(width: Int(extent.width.rounded()), height: Int(extent.height.rounded()))
+        if inputSize == source { return true }
+        guard encoding == 0, tick >= resizeAt else { return false }
+        let choices = plan.choices(width: source.width, height: source.height)
+            .filter { $0.pixels < limitPixels }
+        if choices.first == canvas {
+            inputSize = source
+            return true
+        }
+        if let old = encoder { VTCompressionSessionInvalidate(old); encoder = nil }
+        context.clearCaches()
+        for candidate in choices {
+            guard configure(candidate) else { continue }
+            inputSize = source
+            if sent > 0 { resizeAt = tick + 0.50 }
+            return true
+        }
+        fail()
+        return false
+    }
+
     func close() {
         closed = true; stream.cancel()
         if let enc = encoder { VTCompressionSessionInvalidate(enc); encoder = nil }
@@ -200,9 +266,12 @@ private final class CastAVC {
             } else {
                 let seq = data.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
                 let result = data.suffix(4).reduce(0) { ($0 << 8) | Int($1) }
-                guard seq == self.ack + 1, seq <= self.sent, result == 1 || result == 2 else {self.fail();return}
+                guard seq == self.ack + 1, seq <= self.sent, (1...3).contains(result) else {self.fail();return}
                 self.ack = seq; self.lastAck = self.tick
-                if result == 2 { self.forceKey = true }
+                if seq >= self.firstSequence {
+                    if result == 2 { self.forceKey = true }
+                    if result == 3 { self.lower() }
+                }
             }
             self.receive()
         }
@@ -255,17 +324,18 @@ private final class CastAVC {
         return bytes.count <= 524288 ? bytes : nil
     }
     func capture(_ image: CIImage, context: CIContext, time: CMTime) {
-        guard !closed && ready && tick-last >= 0.015, let enc = encoder else {return}
+        guard !closed && ready && tick-last >= 0.92 / Double(fps),
+              adapt(to: image, context: context), let enc = encoder else {return}
         let slow = sent-ack+encoding >= 4
         if tick-changedAt > (slow ? 1:5) {
-            rate = slow ? max(1800000,rate*3/4) : min(6500000,rate+300000)
+            rate = slow ? max(1800000,rate*3/4) : min(maxRate,rate+300000)
             VTSessionSetProperty(enc,key:kVTCompressionPropertyKey_AverageBitRate,value:NSNumber(value:rate))
             changedAt = tick
         }
-        guard !slow && encoding < 2, let pool = VTCompressionSessionGetPixelBufferPool(enc) else {return}
+        guard !slow && encoding < (canvas.pixels > 1280 * 960 ? 1 : 2), let pool = VTCompressionSessionGetPixelBufferPool(enc) else {return}
         var next: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&next) == kCVReturnSuccess, let buffer = next else {return}
-        let bounds = CGRect(x:0,y:0,width:1280,height:960)
+        let bounds = CGRect(x:0,y:0,width:CGFloat(canvas.width),height:CGFloat(canvas.height))
         let factor = min(bounds.width/image.extent.width,bounds.height/image.extent.height)
         let fit = image.transformed(by:CGAffineTransform(scaleX:factor,y:factor))
         let pos = CGAffineTransform(translationX:bounds.midX-fit.extent.midX,y:bounds.midY-fit.extent.midY)
@@ -280,7 +350,15 @@ private final class CastAVC {
                 guard !self.closed else {return}
                 self.encoding -= 1
                 if flags.contains(.frameDropped) { self.forceKey = true;return }
-                guard status == noErr, let sample = sample, let bytes = self.annex(sample) else { self.fail();return }
+                guard self.canvas.pixels < self.limitPixels else {return}
+                guard status == noErr, let sample = sample else { self.fail();return }
+                guard let bytes = self.annex(sample) else {
+                    self.largeFrames += 1
+                    self.forceKey = true
+                    if self.largeFrames >= 3 { self.lower() }
+                    return
+                }
+                self.largeFrames = 0
                 self.packet(bytes)
             }
         }

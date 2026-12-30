@@ -54,5 +54,10 @@ jobs:
           name: DSC-Android-test
           path: mobile/build/app/outputs/flutter-apk/*-release.apk
           if-no-files-found: error
+      - name: Verify ReplayKit portrait layouts
+        if: matrix.os == 'ios'
+        run: |
+          xcrun swiftc ios/Broadcast/CastVideoPlan.swift test/native/CastVideoPlanTest.swift -o "$RUNNER_TEMP/dsc-cast-plan"
+          "$RUNNER_TEMP/dsc-cast-plan"
       - if: matrix.os == 'ios'
         run: flutter build ios --release --no-codesign --no-pub

@@ -6,6 +6,7 @@ import kotlin.math.min
 // Host-side test: kotlinc CastVideoPlan.kt CastRate.kt TouchProtocol.kt CastVideoPlanTest.kt -include-runtime -d plan.jar
 // java -jar plan.jar
 fun main() {
+    checkPortraitDetail()
     checkRateControl()
     checkCongestedLink()
     checkPayloadFeedback()
@@ -186,4 +187,66 @@ private fun checkRateControl() {
     repeat(13) { check(window(23)!=RateStep.TEST_SIZE) }
     check(window(30) == RateStep.TEST_SIZE)
     repeat(30) { check(window(20,30,false)!=RateStep.TEST_SIZE) }
+}
+
+private fun checkPortraitDetail() {
+    val plan = CastVideoPlan(2048, 3145728, CastMode.AUTO, 2097152)
+    val phone = plan.encoderCanvases(1080, 2296)
+    check(phone.take(3) == listOf(VideoCanvas(976,2048), VideoCanvas(992,2048), VideoCanvas(1024,2048)))
+    val wide = phone.first { it.width % 64 == 0 }
+    val display = DisplayArea(1080,2296,0)
+    check(wide.edge == 2048 && display.project(1,0,32768,wide.width,wide.height)==null)
+    val mid = checkNotNull(display.project(1,32768,32768,wide.width,wide.height))
+    check(abs(mid.x - 540) < 1 && abs(mid.y - 1148) < 1)
+    check(plan.encoderCanvases(2400,1080) == plan.canvases(2400,1080))
+    check(CastVideoPlan(0,0).encoderCanvases(1080,2400) == listOf(VideoCanvas(1280,960)))
+    for (budget in listOf(1280*960, 1920*1080, 2048*1536)) {
+        for (mode in CastMode.values()) {
+            val test = plan.copy(maxPixels = budget,mode = mode)
+            val options = test.encoderCanvases(1080,2296)
+            check(options.all { it.pixels <= budget && it.width <= 1536 && it.height <= 2048 })
+            if (mode==CastMode.MOTION) check(options.all { it.pixels <= 1382400 })
+        }
+    }
+    val a = phone.first()
+    val ladder = CastLadder(plan)
+    fun stepAt(ms: Long, step: RateStep, active: VideoCanvas = a, fps: Int = 30) =
+        ladder.change(active, fps, 1080,2296,ms,step)
+    check(stepAt(3200, RateStep.LOWER_SIZE, fps = 60))
+    check(ladder.ceiling == 2048 && ladder.fpsLimit == 30)
+    check(stepAt(7000, RateStep.LOWER_SIZE) && ladder.ceiling == 1920)
+    check(!ladder.canGrow(14999) && ladder.canGrow(15000))
+    val lower = plan.canvases(1080,2296,1920).first()
+    check(stepAt(15000,RateStep.TEST_SIZE,lower) && ladder.ceiling==2048)
+    check(!ladder.canRaiseFps(a,20000) && ladder.canRaiseFps(a,24000))
+    check(stepAt(25000,RateStep.TEST_FPS) && ladder.fpsLimit == 60)
+    check(stepAt(28500,RateStep.LOWER_SIZE,fps=60) && ladder.fpsLimit == 30)
+    check(!ladder.canRaiseFps(a,58000) && ladder.canRaiseFps(a,59000))
+    ladder.sourceChanged()
+    check(ladder.fpsLimit == 60)
+    check(ladder.change(a,60,1080,2296,60000,RateStep.LOWER_SIZE,hard=true))
+    check(ladder.ceiling == 1920 && !ladder.canGrow(120000))
+    val failed = CastLadder(plan)
+    check(failed.change(a,60,1080,2296,5000,RateStep.LOWER_SIZE,sizeOnly=true))
+    check(failed.canGrow(14000))
+    failed.configured(plan.canvases(1080,2296,1600).first(),1920,2048)
+    check(!failed.canGrow(14000))
+    fun still(delay: Long, payload: Int, vertical: Boolean): List<RateStep> {
+        val rate=CastRate(0,30,vertical)
+        return (1..20).map { rate.report(it*500L,delay,false,it>=16,payload) }
+    }
+    check(still(35,1100,true).withIndex().filter { it.value != RateStep.HOLD }.map { it.index to it.value } == listOf(15 to RateStep.TEST_SIZE))
+    check(still(35,0,true).all { it==RateStep.HOLD })
+    check(still(120,1100,true).all { it==RateStep.HOLD })
+    check(still(35,1100,false).all { it==RateStep.HOLD })
+    check(still(105,200_000,true).all { it==RateStep.HOLD })
+    // Two 12 s reading intervals over Wi-Fi: full refreshes are much larger
+    // than repeat frames, but TCP is always drained by the next repeat.
+    val wifi = CastRate(0,30,true)
+    val delays = listOf(109,17,64,40,72,15,63,17,99,15,63,14,65,18,111,16,68,20,59,17,70,15,84,18)
+    val probes = delays.mapIndexed { i,ms ->
+        val now = i * 500L + ms
+        wifi.report(now,ms.toLong(),false,now >= 8000,if (i%2==0) 215000 else 11000)
+    }
+    check(probes.count { it == RateStep.TEST_SIZE } == 1 && RateStep.LOWER_SIZE !in probes)
 }
